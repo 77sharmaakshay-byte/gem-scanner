@@ -1482,6 +1482,10 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     out["rsi_cross_lower"] = rsi_cross_lower.astype(int)
     out["rsi_ma"] = rsi_ma
     out["rsi_bb_cross_buy"] = rsi_bb_cross_buy.astype(int)
+    # App ki Breakout screen: cross kitni candle pehle hua (0 = isi candle).
+    # Ye squeeze se chhana hua NAHI hai -- chhanni app mein user khud lagata hai.
+    out["rsi_cross_buy_ago"] = _bars_since_true(rsi_bb_cross_buy)
+    out["rsi_cross_sell_ago"] = _bars_since_true(rsi_bb_cross_sell)
     out["rsi_bb_cross_sell"] = rsi_bb_cross_sell.astype(int)
     out["rsi_squeeze_bars_ago"] = rsi_squeeze_bars_ago
     out["rsi_cross_squeeze_ok"] = rsi_cross_squeeze_ok.astype(int)
@@ -1523,6 +1527,9 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     out["ha_bb_lower"] = ha_bb_lower
     out["ha_above_bb"] = ha_above_bb.astype(int)
     out["ha_below_bb"] = ha_below_bb.astype(int)
+    # HA close band ke andar se bahar kab gaya (0 = isi candle).
+    out["ha_break_up_ago"] = _bars_since_true(ha_above_bb & ~ha_above_bb.shift(1, fill_value=False))
+    out["ha_break_dn_ago"] = _bars_since_true(ha_below_bb & ~ha_below_bb.shift(1, fill_value=False))
     out["ha_body_ratio"] = ha_body_ratio
     out["strong_bull"] = strong_bull.astype(int)
     out["strong_bear"] = strong_bear.astype(int)
@@ -1805,6 +1812,10 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
         "psq": int(last.get("price_squeeze_now", 0)),
         "hab": int(last.get("ha_above_bb", 0)),
         "hbl": int(last.get("ha_below_bb", 0)),
+        "rxu": int(last.get("rsi_cross_buy_ago", 999)),
+        "rxd": int(last.get("rsi_cross_sell_ago", 999)),
+        "hxu": int(last.get("ha_break_up_ago", 999)),
+        "hxd": int(last.get("ha_break_dn_ago", 999)),
         "mbb_b": int(last.get("mid_bb_buy_setup", 0)),
         "mbb_s": int(last.get("mid_bb_sell_setup", 0)),
     }

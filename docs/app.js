@@ -10,6 +10,7 @@
   var LS_FEED = 'sba.feed';
   var LS_FILTER = 'sba.filter';
   var LS_SQ = 'sba.sq';
+  var LS_BO = 'sba.bo';
   var LS_TV = 'sba.tv';
 
   var st = {
@@ -21,6 +22,7 @@
     univTfs: [],
     filter: { setups: [], tfs: [], side: '', maxBars: 999, maxWidth: 0 },
     sq: { tf: '1D', band: 'rsi', scale: 'best', view: 'tight', top: 25, bars: 4 },
+    bo: { tf: '1D', trig: 'rsi', side: '*', bars: 2, band: 'rsi', scale: 'best', view: 'tight', top: 25 },
     runNote: '',
     loadError: ''
   };
@@ -119,6 +121,9 @@
     st.universe.forEach(function (r) { st.uidx[r.sym + '|' + r.tf] = r; });
     if (st.univTfs.length && st.univTfs.indexOf(st.sq.tf) < 0) {
       st.sq.tf = st.univTfs.indexOf('1D') >= 0 ? '1D' : st.univTfs[st.univTfs.length - 1];
+    }
+    if (st.univTfs.length && st.univTfs.indexOf(st.bo.tf) < 0) {
+      st.bo.tf = st.univTfs.indexOf('1D') >= 0 ? '1D' : st.univTfs[st.univTfs.length - 1];
     }
     applyFilter();
   }
@@ -276,6 +281,7 @@
     var html;
     if (page === 'channels') html = V.channels(st);
     else if (page === 'squeeze') html = V.squeeze(st);
+    else if (page === 'breakout') html = V.breakout(st);
     else if (page === 'filter') html = V.filter(st);
     else if (page === 'settings') html = Scan.view();
     else if (page === 'stock') html = V.stock(st, r.parts[1] || '', r.parts[2] || '');
@@ -349,6 +355,19 @@
     }
   }
 
+  function patchBreakout() {
+    var res = V.boRows(st);
+    var set = function (id, txt) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    };
+    set('bo-count', res.rows.length);
+    set('bo-val', 'top ' + res.rows.length);
+    set('bo-note', V.boNote(st, res));
+    var listEl = document.getElementById('bo-list');
+    if (listEl) listEl.innerHTML = V.boList(st, res);
+  }
+
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el) return;
@@ -375,6 +394,11 @@
     else if (act === 'sq-band') { st.sq.band = val; writeJSON(LS_SQ, st.sq); render(); }
     else if (act === 'sq-view') { st.sq.view = val; writeJSON(LS_SQ, st.sq); render(); }
     else if (act === 'sq-scale') { st.sq.scale = val; writeJSON(LS_SQ, st.sq); render(); }
+    else if (act.indexOf('bo-') === 0 && act !== 'bo-range') {
+      var k = act.slice(3);
+      st.bo[k] = k === 'bars' ? parseInt(val, 10) : val;
+      writeJSON(LS_BO, st.bo); render();
+    }
     else if (act === 'f-setup') {
       if (val === '*') st.filter.setups = [];
       else toggle(st.filter.setups, val);
@@ -419,6 +443,12 @@
   });
 
   document.addEventListener('input', function (ev) {
+    if (ev.target && ev.target.getAttribute('data-act') === 'bo-range') {
+      st.bo.top = Math.round(parseFloat(ev.target.value));
+      writeJSON(LS_BO, st.bo);
+      patchBreakout();
+      return;
+    }
     if (!ev.target || ev.target.getAttribute('data-act') !== 'sq-range') return;
     var v = parseFloat(ev.target.value);
     if (st.sq.view === 'open') st.sq.bars = Math.round(v);
@@ -471,6 +501,18 @@
     st.sq.view = savedSq.view === 'open' ? 'open' : 'tight';
     if (typeof savedSq.top === 'number') st.sq.top = savedSq.top;
     if (typeof savedSq.bars === 'number') st.sq.bars = savedSq.bars;
+  }
+
+  var savedBo = readJSON(LS_BO, null);
+  if (savedBo && typeof savedBo === 'object') {
+    var pick = function (k, ok) { if (ok.indexOf(savedBo[k]) >= 0) st.bo[k] = savedBo[k]; };
+    if (typeof savedBo.tf === 'string') st.bo.tf = savedBo.tf;
+    pick('trig', ['rsi', 'price', 'both']);
+    pick('side', ['*', 'up', 'dn']);
+    pick('bars', [0, 1, 2, 3, 5]);
+    pick('band', ['rsi', 'price', 'both']);
+    pick('scale', ['best', 'abs', 'pctl', 'rel']);
+    if (typeof savedBo.top === 'number') st.bo.top = savedBo.top;
   }
 
   // Pehli render se PEHLE -- cached feed hone par boot par hi render

@@ -97,8 +97,11 @@
     return r;  // rsi aur mid -- dono RSI ki umar dekhte hain
   }
 
-  function funnelRows(st) {
-    var s = st.sq;
+  // s0/keep Breakout screen ke liye hain: wahi chhanni, par apni settings
+  // aur sirf un stocks par jo band tod chuke hain. Rank poore pool par hi
+  // banta hai, taaki "tight" ka matlab dono screen par ek rahe.
+  function funnelRows(st, s0, keep) {
+    var s = s0 || st.sq;
     var pool = st.universe.filter(function (r) { return r.tf === s.tf; });
 
     if (s.band === 'mid') {
@@ -134,7 +137,7 @@
     };
 
     rows = pool.filter(function (r) {
-      return keyOf(r) != null;
+      return keyOf(r) != null && (!keep || keep(r));
     }).sort(function (a, b) {
       var d = keyOf(a) - keyOf(b);
       if (d) return d;
@@ -150,9 +153,10 @@
     return { rows: rows, pool: pool.length, cut: cut, max: max, scale: scale };
   }
 
-  function funnelList(st, res) {
-    var s = st.sq;
+  function funnelList(st, res, s0, lead) {
+    var s = s0 || st.sq;
     var band = bandOf(s.band);
+    if (!res.rows.length && lead) return '';
     if (!res.rows.length) {
       // Percentile wala field purane feed mein nahi hota. Aisa mat kehna ki
       // "koi tight nahi" -- asli wajah ye hai ki naya scan abhi chala nahi.
@@ -206,6 +210,11 @@
       // aur squeeze hona do alag baatein hain.
       var real = (s.band === 'price' ? r.psq : r.rsq)
         ? ' <span class="tag sqz">SQUEEZE</span>' : '';
+      if (lead) {
+        var got = lead(r);
+        meta = got.text + ' · ' + meta;
+        real = ' ' + sideTag(got.side) + real;
+      }
       return '<a class="row" href="#/stock/' + esc(r.sym) + '/' + esc(r.tf) + '">' +
         '<span class="grow">' +
           '<span class="name">' + esc(r.sym) + real + '</span>' +
@@ -254,7 +263,7 @@
     }).join('') + '</div>';
 
     // Ek hi switch saare bands ko relative se absolute par le jaata hai.
-    var sc = (s.scale === 'abs' || s.scale === 'pctl') ? s.scale : 'rel';
+    var sc = (s.scale === 'abs' || s.scale === 'pctl' || s.scale === 'best') ? s.scale : 'rel';
     html += '<div class="seg small">' + SCALES.map(function (x) {
       return '<button type="button" data-act="sq-scale" data-v="' + x.id + '"' +
         ' aria-pressed="' + (x.id === sc) + '">' + esc(x.name) + '</button>';
@@ -292,6 +301,131 @@
 
     html += '<div class="label">RESULT · WIDTH KE HISAAB SE</div>' +
       '<div id="sq-list">' + funnelList(st, res) + '</div><div class="spacer"></div>';
+    return html;
+  }
+
+  /* ---------------- Breakout ---------------- */
+
+  // Squeeze screen batati hai band kitni tight hai; ye batati hai kaun
+  // band TOD chuka hai. Teen cheezein user chunta hai: kya toota (RSI apni
+  // band se nikla / HA close price band ke bahar / dono), kis taraf, aur
+  // kitni candle pehle tak. Uske baad wahi tightness wali chhanni.
+  var TRIGS = [
+    { id: 'rsi', name: 'RSI cross' },
+    { id: 'price', name: 'Price close' },
+    { id: 'both', name: 'Dono saath' }
+  ];
+  var BO_SIDES = [
+    { id: '*', name: 'Dono taraf' },
+    { id: 'up', name: 'Upar' },
+    { id: 'dn', name: 'Neeche' }
+  ];
+
+  function agoNum(v) { return v == null ? null : v; }
+
+  // {side:'up'|'dn', ago:n} ya null. Purani feed mein rxu/hxu nahi hote:
+  // RSI ka cross tab pata hi nahi chal sakta; price ke liye hab/hbl (abhi
+  // bahar hai ya nahi) kaam aa jaata hai, bas "kab" nahi pata hota.
+  function boHit(r, b) {
+    var one = function (dir) {
+      var rx = agoNum(dir === 'up' ? r.rxu : r.rxd);
+      var hx = agoNum(dir === 'up' ? r.hxu : r.hxd);
+      var out = dir === 'up' ? r.hab : r.hbl;
+      var rsiOk = rx != null && rx <= b.bars;
+      var prOk = !!out && (hx == null || hx <= b.bars);
+      if (b.trig === 'rsi') return rsiOk ? rx : null;
+      if (b.trig === 'price') return prOk ? (hx == null ? -1 : hx) : null;
+      return (rsiOk && prOk) ? Math.max(rx, hx == null ? 0 : hx) : null;
+    };
+    var up = b.side === 'dn' ? null : one('up');
+    var dn = b.side === 'up' ? null : one('dn');
+    if (up == null && dn == null) return null;
+    if (dn == null || (up != null && up <= dn)) return { side: 'up', ago: up };
+    return { side: 'dn', ago: dn };
+  }
+
+  function boRows(st) {
+    var b = st.bo;
+    return funnelRows(st, b, function (r) { return !!boHit(r, b); });
+  }
+
+  function boLead(st) {
+    var b = st.bo;
+    return function (r) {
+      var hit = boHit(r, b);
+      var up = hit.side === 'up';
+      var what = b.trig === 'rsi' ? 'RSI band ke ' + (up ? 'upar nikla' : 'neeche nikla')
+        : b.trig === 'price' ? 'HA close ' + (up ? 'upper band ke upar' : 'lower band ke neeche')
+        : 'RSI + HA close dono ' + (up ? 'upar' : 'neeche');
+      var when = hit.ago < 0 ? '' : hit.ago === 0 ? ' · isi candle' : ' · ' + hit.ago + ' candle pehle';
+      return { side: up ? 'BUY' : 'SELL', text: what + when };
+    };
+  }
+
+  function boEmpty(st, res) {
+    var b = st.bo;
+    var pool = st.universe.filter(function (r) { return r.tf === b.tf; });
+    if (!pool.length) return '<p class="empty">' + esc(b.tf) + ' ka data abhi feed mein nahi hai.</p>';
+    var fresh = pool.some(function (r) { return r.rxu != null; });
+    if (!fresh && b.trig !== 'price') {
+      return '<p class="empty">' + esc(b.tf) + ' par RSI cross ka data agle scan ke baad aayega. ' +
+        'Tab tak "Price close" chal raha hai.</p>';
+    }
+    return '<p class="empty">Is waqt aisa koi stock nahi. Candle ki ginti badhao ya doosra timeframe dekho.</p>';
+  }
+
+  function boList(st, res) {
+    return res.rows.length ? funnelList(st, res, st.bo, boLead(st)) : boEmpty(st, res);
+  }
+
+  function boNote(st, res) {
+    return 'stock · ' + res.max + ' ne band toda, ' + res.pool + ' mein se (' + st.bo.tf + ')';
+  }
+
+  function viewBreakout(st) {
+    var b = st.bo;
+    var res = boRows(st);
+    var tfs = (st.univTfs && st.univTfs.length) ? st.univTfs : st.feedTfs;
+    var seg = function (act, items, chosen, small) {
+      return '<div class="seg' + (small ? ' small' : '') + '">' + items.map(function (x) {
+        return '<button type="button" data-act="' + act + '" data-v="' + x.id + '"' +
+          ' aria-pressed="' + (x.id === chosen) + '">' + esc(x.name) + '</button>';
+      }).join('') + '</div>';
+    };
+
+    var html = '<div class="chips scroll">' + tfs.map(function (tf) {
+      return '<button class="chip" type="button" data-act="bo-tf" data-v="' + esc(tf) + '"' +
+        ' aria-pressed="' + (tf === b.tf) + '">' + esc(tf) + '</button>';
+    }).join('') + '</div>';
+
+    html += '<div class="label">KYA TOOTA</div>' +
+      seg('bo-trig', TRIGS, b.trig) + seg('bo-side', BO_SIDES, b.side, true);
+
+    html += '<div class="label">KITNI CANDLE PEHLE TAK</div><div class="chips">' +
+      [0, 1, 2, 3, 5].map(function (v) {
+        return '<button class="chip" type="button" data-act="bo-bars" data-v="' + v + '"' +
+          ' aria-pressed="' + (b.bars === v) + '">' + (v === 0 ? 'Isi candle' : v + ' tak') + '</button>';
+      }).join('') + '</div>';
+
+    html += '<div class="label">BAND KITNI TIGHT · KIS SE NAAPEIN</div>' +
+      seg('bo-band', BANDS.filter(function (x) { return x.id !== 'mid'; }), b.band) +
+      seg('bo-scale', SCALES, b.scale, true);
+
+    var top = Math.max(1, Math.min(b.top || res.max, res.max || 1));
+    html += '<div class="panel">' +
+      '<div class="panel-head">' +
+        '<label class="k" for="bo-range">SABSE TIGHT KITNE</label>' +
+        '<span class="v num" id="bo-val">top ' + (res.max ? top : 0) + '</span>' +
+      '</div>' +
+      '<input id="bo-range" type="range" data-act="bo-range" min="1"' +
+        ' max="' + Math.max(1, res.max) + '" step="1" value="' + top + '">' +
+      '<div class="ends"><span>sirf sabse tight</span><span>sab ' + (res.max || 0) + '</span></div>' +
+      '<div class="count"><b class="num" id="bo-count">' + res.rows.length + '</b>' +
+        '<span id="bo-note">' + esc(boNote(st, res)) + '</span></div>' +
+    '</div>';
+
+    html += '<div class="label">RESULT · SABSE TIGHT PEHLE</div>' +
+      '<div id="bo-list">' + boList(st, res) + '</div><div class="spacer"></div>';
     return html;
   }
 
@@ -471,6 +605,10 @@
   }
 
   V.squeeze = viewSqueeze;
+  V.breakout = viewBreakout;
+  V.boRows = boRows;
+  V.boList = boList;
+  V.boNote = boNote;
   V.filter = viewFilter;
   V.stock = viewStock;
   V.funnelRows = funnelRows;

@@ -64,6 +64,10 @@ UNIVERSE_COLS = [
     "psq",
     "hab",
     "hbl",
+    "rxu",
+    "rxd",
+    "hxu",
+    "hxd",
     "mbb_b",
     "mbb_s",
 ]
