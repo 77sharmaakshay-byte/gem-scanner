@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import json
 import logging
 import os
 import random
@@ -1482,10 +1483,6 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     out["rsi_cross_lower"] = rsi_cross_lower.astype(int)
     out["rsi_ma"] = rsi_ma
     out["rsi_bb_cross_buy"] = rsi_bb_cross_buy.astype(int)
-    # App ki Breakout screen: cross kitni candle pehle hua (0 = isi candle).
-    # Ye squeeze se chhana hua NAHI hai -- chhanni app mein user khud lagata hai.
-    out["rsi_cross_buy_ago"] = _bars_since_true(rsi_bb_cross_buy)
-    out["rsi_cross_sell_ago"] = _bars_since_true(rsi_bb_cross_sell)
     out["rsi_bb_cross_sell"] = rsi_bb_cross_sell.astype(int)
     out["rsi_squeeze_bars_ago"] = rsi_squeeze_bars_ago
     out["rsi_cross_squeeze_ok"] = rsi_cross_squeeze_ok.astype(int)
@@ -1527,18 +1524,22 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     out["ha_bb_lower"] = ha_bb_lower
     out["ha_above_bb"] = ha_above_bb.astype(int)
     out["ha_below_bb"] = ha_below_bb.astype(int)
-    # HA close band ke andar se bahar kab gaya (0 = isi candle).
-    out["ha_break_up_ago"] = _bars_since_true(ha_above_bb & ~ha_above_bb.shift(1, fill_value=False))
-    out["ha_break_dn_ago"] = _bars_since_true(ha_below_bb & ~ha_below_bb.shift(1, fill_value=False))
-    # Din-wise: wahi chaar ghatnayein, par "kis trading din" ke hisaab se.
-    # Sirf aakhri row mein matlab rakhta hai -- feed wahi row padhti hai.
-    for name, mask in _day_masks(df.index, {
-        "rsi_day_up": rsi_bb_cross_buy,
-        "rsi_day_dn": rsi_bb_cross_sell,
-        "ha_day_up": ha_above_bb & ~ha_above_bb.shift(1, fill_value=False),
-        "ha_day_dn": ha_below_bb & ~ha_below_bb.shift(1, fill_value=False),
-    }).items():
-        out[name] = mask
+    # App ki Breakout screen: haal ke breakout ki list. Ye squeeze se chhani
+    # hui NAHI hai -- chhanni app mein user khud lagata hai. Sirf aakhri row
+    # mein bharti hai; feed wahi row padhti hai.
+    bo_events = pd.Series("", index=df.index, dtype=object)
+    bo_events.iloc[-1] = _break_events(
+        df.index,
+        {
+            EV_RSI_UP: rsi_bb_cross_buy,
+            EV_RSI_DN: rsi_bb_cross_sell,
+            EV_HA_UP: ha_above_bb & ~ha_above_bb.shift(1, fill_value=False),
+            EV_HA_DN: ha_below_bb & ~ha_below_bb.shift(1, fill_value=False),
+        },
+        rsi_width_pctl,
+        price_width_pctl,
+    )
+    out["bo_events"] = bo_events
     out["ha_body_ratio"] = ha_body_ratio
     out["strong_bull"] = strong_bull.astype(int)
     out["strong_bear"] = strong_bear.astype(int)
@@ -1789,49 +1790,86 @@ def visible_squeeze_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 # (stock, timeframe), chahe us par koi alert bana ho ya nahi.
 ALL_SCAN_ROWS: List[Dict[str, Any]] = []
 
-# App ke "kis din toota" chips ke liye: pichhle 4 trading din, YYYY-MM-DD.
-# Har daily-ya-chhote frame se bharta hai; feed_export ise feed mein likhta hai.
+# App ki Breakout screen ke liye: pichhle trading din (YYYY-MM-DD). Har
+# daily-ya-chhote frame se bharta hai; feed_export ise feed mein likhta hai.
 RECENT_DAYS: set = set()
-DAY_MASK_DAYS = 4   # app mein kitne din ke chips
-DAY_MASK_BITS = 7   # mask kitne kaam-kaaji din peeche tak jaata hai (chhutti ki gunjaish)
+DAY_CHIPS = 4        # app mein kitne din ke chips
+EVENT_DAY_REACH = 5  # ghatnayein kitne kaam-kaaji din peeche tak (4 din + ek chhutti ki gunjaish)
+EVENT_BAR_REACH = 5  # 1D se bade frame par: kitni candle peeche tak
+EVENT_CAP = 32
+EV_RSI_UP, EV_RSI_DN, EV_HA_UP, EV_HA_DN = 1, 2, 4, 8
 
 
-def _day_masks(index: pd.Index, events: Dict[str, pd.Series]) -> Dict[str, int]:
-    """Har event ke liye mask: bit d = wo event aakhri candle ke din se d
-    kaam-kaaji din (Mon-Fri) pehle hua. 1D se bade frame par -1 -- wahan
-    "kal" ka koi matlab nahi banta.
+def _break_events(
+    index: pd.Index,
+    kinds: Dict[int, pd.Series],
+    rsi_pctl: pd.Series,
+    price_pctl: pd.Series,
+) -> str:
+    """Haal ke breakout, naya pehle, JSON list: [d, b, k, rp, pp, t].
 
-    Ginti tareekh se hai, frame ke apne dino ki position se nahi: Yahoo kabhi
-    kisi stock ka ek din ka candle chhod deta hai, aur position se ginne par
-    us stock ka "kal" baaki sab se ek din khisak jaata tha."""
-    blank = {name: -1 for name in events}
+    d  = aakhri candle ke din se kitne kaam-kaaji din (Mon-Fri) pehle;
+         1D se bade frame par -1 (wahan "kal" ka matlab nahi banta)
+    b  = kitni candle pehle (0 = aakhri candle)
+    k  = kya toota, bits: 1 RSI upar, 2 RSI neeche, 4 HA close upar, 8 neeche.
+         Ek hi candle par do cheezein tootein to ek hi ghatna, bits jud jaate hain.
+    rp = todne se theek pehle ki 3 candle mein RSI band ka sabse kam 100-candle
+         percentile (chhota = tight); pp wahi price band ka. Na ho to -1.
+    t  = candle ka waqt HHMM (intraday), warna 0
+
+    Din tareekh se gine jaate hain, frame ke apne dino ki position se nahi:
+    Yahoo kabhi kisi stock ka ek din ka candle chhod deta hai, aur position
+    se ginne par us stock ka "kal" baaki sab se ek din khisak jaata tha."""
     if not isinstance(index, pd.DatetimeIndex) or len(index) < 3:
-        return blank
+        return "[]"
     idx = index
     if idx.tz is not None:
         idx = idx.tz_convert(LOCAL_TIMEZONE).tz_localize(None)
-    if pd.Series(idx).diff().median() > pd.Timedelta(days=1):
-        return blank
+    step = pd.Series(idx).diff().median()
+    by_day = step <= pd.Timedelta(days=1)
+    intraday = step < pd.Timedelta(days=1)
     dates = idx.normalize().values.astype("datetime64[D]")
     back = np.busday_count(dates, dates[-1])
-    recent = back < DAY_MASK_BITS
-    RECENT_DAYS.update(str(d) for d in np.unique(dates[recent]))
-    out: Dict[str, int] = {}
-    for name, flags in events.items():
-        arr = flags.to_numpy(dtype=bool) & recent
-        mask = 0
-        for d in np.unique(back[arr]):
-            mask |= 1 << int(d)
-        out[name] = mask
-    return out
+    if by_day:
+        RECENT_DAYS.update(str(d) for d in np.unique(dates[back < EVENT_DAY_REACH]))
+
+    n = len(idx)
+    code = np.zeros(n, dtype=int)
+    for bit, flags in kinds.items():
+        code |= np.where(flags.to_numpy(dtype=bool), bit, 0)
+    rp = rsi_pctl.shift(1).rolling(3, min_periods=1).min().to_numpy(dtype=float)
+    pp = price_pctl.shift(1).rolling(3, min_periods=1).min().to_numpy(dtype=float)
+    as_int = lambda v: -1 if np.isnan(v) else int(round(v))
+
+    events: List[List[int]] = []
+    for pos in np.flatnonzero(code)[::-1]:
+        bars = n - 1 - int(pos)
+        if by_day:
+            if back[pos] >= EVENT_DAY_REACH:
+                break
+        elif bars > EVENT_BAR_REACH:
+            break
+        events.append([
+            int(back[pos]) if by_day else -1,
+            bars,
+            int(code[pos]),
+            as_int(rp[pos]),
+            as_int(pp[pos]),
+            idx[pos].hour * 100 + idx[pos].minute if intraday else 0,
+        ])
+        if len(events) >= EVENT_CAP:
+            break
+    return json.dumps(events, separators=(",", ":"))
 
 
-def _mask_or_none(value: Any) -> Optional[int]:
-    try:
-        got = int(value)
-    except (TypeError, ValueError):
+def _events_or_none(value: Any) -> Optional[List[List[int]]]:
+    if not isinstance(value, str) or not value:
         return None
-    return got if got >= 0 else None
+    try:
+        got = json.loads(value)
+    except ValueError:
+        return None
+    return got if isinstance(got, list) else None
 
 
 def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
@@ -1865,16 +1903,7 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
         "psq": int(last.get("price_squeeze_now", 0)),
         "hab": int(last.get("ha_above_bb", 0)),
         "hbl": int(last.get("ha_below_bb", 0)),
-        "rxu": int(last.get("rsi_cross_buy_ago", 999)),
-        "rxd": int(last.get("rsi_cross_sell_ago", 999)),
-        "hxu": int(last.get("ha_break_up_ago", 999)),
-        "hxd": int(last.get("ha_break_dn_ago", 999)),
-        "rdu": _mask_or_none(last.get("rsi_day_up")),
-        "rdd": _mask_or_none(last.get("rsi_day_dn")),
-        "hdu": _mask_or_none(last.get("ha_day_up")),
-        "hdd": _mask_or_none(last.get("ha_day_dn")),
-        "mbb_b": int(last.get("mid_bb_buy_setup", 0)),
-        "mbb_s": int(last.get("mid_bb_sell_setup", 0)),
+        "ev": _events_or_none(last.get("bo_events")),
     }
 
 
@@ -2263,7 +2292,7 @@ def main() -> None:
                 mid_bb_due_tfs,
                 rsi_cross_due_tfs,
                 late_eod=is_late_eod(),
-                days=sorted(RECENT_DAYS, reverse=True)[:DAY_MASK_DAYS],
+                days=sorted(RECENT_DAYS, reverse=True)[:DAY_CHIPS],
             )
 
     print("\nDone.")

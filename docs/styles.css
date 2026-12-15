@@ -467,3 +467,15 @@ body[data-detail="1"] .brand { display: none; }
   transition: transform .13s cubic-bezier(.2,.7,.3,1);
 }
 .fbar-x:active { transform: scale(.94); }
+
+/* ---------- breakout ---------- */
+/* Panel ke andar seg/chips ko panel ka apna padding milta hai. */
+.panel .seg { margin: 10px 0 0; background: #10141A; }
+.panel .chips { padding: 10px 0 0; }
+.panel .chips.inpanel { margin: 0 -14px; padding: 10px 14px 2px; }
+.panel .panel-head .v { font-size: 11px; }
+/* Upar / neeche ka jhukaav: hara hissa upar wale, baaki neeche wale. */
+.tilt { margin-top: 10px; height: 4px; border-radius: 2px; background: var(--sell); overflow: hidden; }
+.tilt i { display: block; height: 4px; background: var(--buy); }
+.row .tfs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.row .name .tag { margin-left: 2px; vertical-align: 1px; }

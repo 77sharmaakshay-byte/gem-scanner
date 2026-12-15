@@ -22,7 +22,8 @@
     univTfs: [],
     filter: { setups: [], tfs: [], side: '', maxBars: 999, maxWidth: 0 },
     sq: { tf: '1D', band: 'rsi', scale: 'best', view: 'tight', top: 25, bars: 4 },
-    bo: { tf: '1D', trig: 'rsi', side: '*', bars: 2, day: null, band: 'rsi', scale: 'best', view: 'tight', top: 25 },
+    bo: { tf: '1H', when: 'day', day: 0, span: false, bars: 2, trig: 'both', side: '*',
+          band: 'rsi', scale: 'pre', top: 25 },
     runNote: '',
     loadError: ''
   };
@@ -123,8 +124,8 @@
     if (st.univTfs.length && st.univTfs.indexOf(st.sq.tf) < 0) {
       st.sq.tf = st.univTfs.indexOf('1D') >= 0 ? '1D' : st.univTfs[st.univTfs.length - 1];
     }
-    if (st.univTfs.length && st.univTfs.indexOf(st.bo.tf) < 0) {
-      st.bo.tf = st.univTfs.indexOf('1D') >= 0 ? '1D' : st.univTfs[st.univTfs.length - 1];
+    if (st.univTfs.length && st.bo.tf !== 'all' && st.univTfs.indexOf(st.bo.tf) < 0) {
+      st.bo.tf = st.univTfs.indexOf('1H') >= 0 ? '1H' : st.univTfs[st.univTfs.length - 1];
     }
     applyFilter();
   }
@@ -397,9 +398,8 @@
     else if (act === 'sq-scale') { st.sq.scale = val; writeJSON(LS_SQ, st.sq); render(); }
     else if (act.indexOf('bo-') === 0 && act !== 'bo-range') {
       var k = act.slice(3);
-      st.bo[k] = (k === 'bars' || k === 'day') ? parseInt(val, 10) : val;
-      // Candle aur din ek doosre ki jagah lete hain -- ek chuno to doosra hat jaata hai.
-      if (k === 'bars') st.bo.day = null;
+      st.bo[k] = (k === 'bars' || k === 'day') ? parseInt(val, 10)
+        : k === 'span' ? val === '1' : val;
       writeJSON(LS_BO, st.bo); render();
     }
     else if (act === 'f-setup') {
@@ -510,12 +510,14 @@
   if (savedBo && typeof savedBo === 'object') {
     var pick = function (k, ok) { if (ok.indexOf(savedBo[k]) >= 0) st.bo[k] = savedBo[k]; };
     if (typeof savedBo.tf === 'string') st.bo.tf = savedBo.tf;
+    pick('when', ['day', 'bars']);
     pick('trig', ['rsi', 'price', 'both']);
     pick('side', ['*', 'up', 'dn']);
     pick('bars', [0, 1, 2, 3, 5]);
     pick('day', [0, 1, 2, 3]);
     pick('band', ['rsi', 'price', 'both']);
-    pick('scale', ['best', 'abs', 'pctl', 'rel']);
+    pick('scale', ['pre', 'best', 'abs', 'pctl', 'rel']);
+    st.bo.span = savedBo.span === true;
     if (typeof savedBo.top === 'number') st.bo.top = savedBo.top;
   }
 
