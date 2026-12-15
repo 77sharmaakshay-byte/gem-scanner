@@ -12,6 +12,7 @@
   var LS_SQ = 'sba.sq';
   var LS_BO = 'sba.bo';
   var LS_TV = 'sba.tv';
+  var LS_SX = 'sba.sx';
 
   var st = {
     feed: null,
@@ -24,6 +25,8 @@
     sq: { tf: '1D', band: 'rsi', scale: 'best', view: 'tight', top: 25, bars: 4 },
     bo: { tf: '1H', when: 'day', day: 0, span: false, bars: 2, trig: 'both', side: '*',
           band: 'rsi', scale: 'pre', top: 25 },
+    // Khojo aur stock ka panna: kis timeframe par, kab hua, kis haal mein.
+    sx: { tf: '1D', when: '*', state: '*', q: '', recent: [] },
     runNote: '',
     loadError: ''
   };
@@ -33,6 +36,7 @@
   var refreshBtn = document.getElementById('refresh');
   var backBtn = document.getElementById('back');
   var ptrEl = document.getElementById('ptr');
+  var ttlEl = document.getElementById('ttl');
   var lastKey = '';
 
   /* ---------------- storage ---------------- */
@@ -127,7 +131,14 @@
     if (st.univTfs.length && st.bo.tf !== 'all' && st.univTfs.indexOf(st.bo.tf) < 0) {
       st.bo.tf = st.univTfs.indexOf('1H') >= 0 ? '1H' : st.univTfs[st.univTfs.length - 1];
     }
+    if (st.univTfs.length && st.univTfs.indexOf(st.sx.tf) < 0) {
+      st.sx.tf = st.univTfs.indexOf('1D') >= 0 ? '1D' : st.univTfs[st.univTfs.length - 1];
+    }
     applyFilter();
+  }
+
+  function saveSx() {
+    writeJSON(LS_SX, { tf: st.sx.tf, when: st.sx.when, state: st.sx.state, recent: st.sx.recent });
   }
 
   function applyFilter() {
@@ -155,7 +166,9 @@
       return;
     }
     if (!st.feed || !st.feed.scanned) { stampEl.textContent = 'feed khali'; return; }
-    stampEl.innerHTML = V.esc(st.feed.scanned) + ago(st.feed.updated_utc);
+    // "15 Dec 2026, 03:15 PM IST" -> "15 Dec, 3:15 PM": saal aur IST jagah khaate hain.
+    var short = String(st.feed.scanned).replace(/ \d{4},/, ',').replace(/ IST$/, '').replace(/, 0/, ', ');
+    stampEl.innerHTML = V.esc(short) + ago(st.feed.updated_utc);
   }
 
   // "12:31 PM · 8m" -- data kitna purana hai ye ek nazar mein dikhe.
@@ -280,8 +293,25 @@
       return;
     }
 
+    // Home ke "sab dekho" se: Khojo usi chhanni par khule.
+    if (page === 'search' && r.query.state) {
+      st.sx.state = r.query.state === 'wait' ? 'wait' : 'act';
+      st.sx.when = '*';
+      st.sx.q = '';
+      saveSx();
+      history.replaceState(null, '', '#/search');
+    }
+    if (page === 'stock' && r.parts[1] && st.uidx) {
+      var seen = st.sx.recent.filter(function (s) { return s !== r.parts[1]; });
+      if (st.universe.some(function (u) { return u.sym === r.parts[1]; })) seen.unshift(r.parts[1]);
+      st.sx.recent = seen.slice(0, 8);
+      if (r.parts[2] && st.univTfs.indexOf(r.parts[2]) >= 0) st.sx.tf = r.parts[2];
+      saveSx();
+    }
+
     var html;
-    if (page === 'channels') html = V.channels(st);
+    if (page === 'search') html = V.search(st);
+    else if (page === 'channels') html = V.channels(st);
     else if (page === 'squeeze') html = V.squeeze(st);
     else if (page === 'breakout') html = V.breakout(st);
     else if (page === 'filter') html = V.filter(st);
@@ -304,8 +334,10 @@
     var f = st.filter;
     var filtered = page === 'feed' && (f.setups.length || f.tfs.length ||
       f.side || f.maxWidth || f.maxBars !== 999);
-    document.body.setAttribute('data-detail',
-      (page === 'stock' || filtered) ? '1' : '0');
+    var detail = page === 'stock' || page === 'filter' || page === 'settings' || filtered;
+    document.body.setAttribute('data-detail', detail ? '1' : '0');
+    ttlEl.textContent = page === 'stock' ? (r.parts[1] || '') : page === 'filter' ? 'Filter'
+      : page === 'settings' ? 'Setup' : filtered ? 'Chhani hui feed' : '';
 
     if (same) {
       global.scrollTo(0, keepY);
@@ -318,12 +350,13 @@
     lastKey = key;
 
     // Chuna hua TF chip strip se bahar ho sakta hai -- use dikhao.
-    var picked = app.querySelector('.chips.scroll .chip[aria-pressed="true"]');
-    if (picked && picked.scrollIntoView) {
-      picked.scrollIntoView({ block: 'nearest', inline: 'center' });
-    }
+    // Sirf patti khiskao, panna nahi -- scrollIntoView panne ko bhi hila deta hai.
+    Array.prototype.forEach.call(app.querySelectorAll('.chips.scroll'), function (strip) {
+      var picked = strip.querySelector('.chip[aria-pressed="true"]');
+      if (picked) strip.scrollLeft = picked.offsetLeft - (strip.clientWidth - picked.offsetWidth) / 2;
+    });
 
-    var tab = page === 'stock' ? 'feed' : page;
+    var tab = page === 'stock' ? 'search' : (page === 'filter' || page === 'settings') ? '' : page;
     Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) {
       if (a.getAttribute('data-tab') === tab) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -392,6 +425,30 @@
 
     if (act === 'hint-off') { Shell.hintOff(); render(); return; }
 
+    if (act === 'sx-tf' || act === 'sx-when' || act === 'sx-state') {
+      st.sx[act.slice(3)] = val;
+      saveSx(); render();
+      return;
+    }
+    if (act === 'q-clear') {
+      st.sx.q = '';
+      render();
+      var box = document.getElementById('q');
+      if (box) box.focus();
+      return;
+    }
+    if (act === 'stock-tf') {
+      // Timeframe badalna "naya panna" nahi hai -- back dabane par har
+      // timeframe se guzarna na pade, isliye history mein jagah wahi rehti hai.
+      var sym = parseRoute().parts[1] || '';
+      if (st.univTfs.indexOf(val) >= 0) { st.sx.tf = val; saveSx(); }
+      history.replaceState(null, '', '#/stock/' + encodeURIComponent(sym) + '/' + encodeURIComponent(val));
+      lastKey = parseRoute().parts.join('/');
+      render();
+      if (el.classList.contains('row')) global.scrollTo(0, 0);
+      return;
+    }
+
     if (act === 'sq-tf') { st.sq.tf = val; writeJSON(LS_SQ, st.sq); render(); }
     else if (act === 'sq-band') { st.sq.band = val; writeJSON(LS_SQ, st.sq); render(); }
     else if (act === 'sq-view') { st.sq.view = val; writeJSON(LS_SQ, st.sq); render(); }
@@ -446,6 +503,16 @@
   });
 
   document.addEventListener('input', function (ev) {
+    if (ev.target && ev.target.getAttribute('data-act') === 'q') {
+      // Poori screen dobara banane se keyboard band ho jaata -- sirf list badlo.
+      st.sx.q = ev.target.value;
+      var found = V.searchRows(st);
+      var qList = document.getElementById('q-list');
+      var qNote = document.getElementById('q-note');
+      if (qList) qList.innerHTML = V.searchList(st, found);
+      if (qNote) qNote.textContent = V.searchNote(st, found);
+      return;
+    }
     if (ev.target && ev.target.getAttribute('data-act') === 'bo-range') {
       st.bo.top = Math.round(parseFloat(ev.target.value));
       writeJSON(LS_BO, st.bo);
@@ -519,6 +586,16 @@
     pick('scale', ['pre', 'best', 'abs', 'pctl', 'rel']);
     st.bo.span = savedBo.span === true;
     if (typeof savedBo.top === 'number') st.bo.top = savedBo.top;
+  }
+
+  var savedSx = readJSON(LS_SX, null);
+  if (savedSx && typeof savedSx === 'object') {
+    if (typeof savedSx.tf === 'string') st.sx.tf = savedSx.tf;
+    if (['*', 'aaj', 'kal', 'date'].indexOf(savedSx.when) >= 0) st.sx.when = savedSx.when;
+    if (['*', 'act', 'wait'].indexOf(savedSx.state) >= 0) st.sx.state = savedSx.state;
+    if (Array.isArray(savedSx.recent)) {
+      st.sx.recent = savedSx.recent.filter(function (s) { return typeof s === 'string'; }).slice(0, 8);
+    }
   }
 
   // Pehli render se PEHLE -- cached feed hone par boot par hi render

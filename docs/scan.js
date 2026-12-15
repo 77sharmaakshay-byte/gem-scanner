@@ -120,7 +120,7 @@
       'isliye isse zyada permission mat do.</div>';
 
     html += '<div class="note">Token nahi dena? <a href="' + ACTIONS_URL +
-      '" target="_blank" rel="noopener" style="color:#7AA2FF">GitHub Actions par khud "Run workflow"</a> ' +
+      '" target="_blank" rel="noopener">GitHub Actions par khud "Run workflow"</a> ' +
       'dabane se bhi wahi scan chalta hai.</div>';
 
     var mode = tvMode ? tvMode() : 'app';

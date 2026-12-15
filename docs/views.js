@@ -153,6 +153,7 @@
           sideTag(a.side) +
           '<span class="tag">' + esc(a.tf) + '</span>' +
           (sq ? '<span class="tag sqz">' + esc(sq) + '</span>' : '') +
+          V.activeTag(u) +
         '</div>' +
         '<div class="hero-price num">' + num(a.close) + '</div>' +
       '</div>' +
@@ -181,7 +182,8 @@
       var t = w; w = sq || ('SQ% ' + num(a.sq, 1)); sq = t;
     }
     return '<a class="card" href="#/stock/' + esc(a.sym) + '/' + esc(a.tf) + '">' +
-      '<div class="card-top"><span class="tag">' + esc(a.tf) + '</span>' + sideTag(a.side) + '</div>' +
+      '<div class="card-top"><span class="tag">' + esc(a.tf) + '</span>' +
+        (V.activeTag(u) || sideTag(a.side)) + '</div>' +
       '<div class="card-sym">' + esc(a.sym) + '</div>' +
       '<div class="card-price num">' + num(a.close) + '</div>' +
       '<div class="card-note' + (APP_SETUPS.indexOf(a.setup) >= 0 ? ' lead' : '') + '">' +
@@ -223,10 +225,10 @@
       if (f.maxBars !== 999) on.push('squeeze ke ' + f.maxBars + ' candle andar');
 
       if (!st.allAlerts.length) {
-        return '<p class="empty">Feed mein abhi koi alert nahi.<br>' +
+        return V.homeTop(st) + '<p class="empty">Feed mein abhi koi alert nahi.<br>' +
           'Agle scan ka intezaar karo.</p>';
       }
-      return filterBar(st) +
+      return V.homeTop(st) + filterBar(st) +
         '<p class="empty">Is filter par koi alert nahi.<br>' +
         'Poori feed mein <b>' + st.allAlerts.length + '</b> alerts hain.</p>' +
         '<div class="btnrow"><button class="btn wide" type="button" data-act="f-reset">' +
@@ -245,7 +247,10 @@
 
     var U = st.uidx || {};
     var uOf = function (a) { return U[a.sym + '|' + a.tf]; };
-    var html = filterBar(st) + heroCard(sorted[0], uOf(sorted[0]));
+    var html = V.homeTop(st) +
+      '<div class="rowhead"><h2>Scanner ke signals</h2>' +
+      '<a class="n" href="#/filter">Filter ›</a></div>' +
+      filterBar(st) + heroCard(sorted[0], uOf(sorted[0]));
     var heroKey = sorted[0].setup + '|' + sorted[0].tf + '|' + sorted[0].sym;
     var rest = alerts.filter(function (a) {
       return (a.setup + '|' + a.tf + '|' + a.sym) !== heroKey;
@@ -259,7 +264,7 @@
     SETUPS.forEach(function (s) {
       var mine = rest.filter(function (a) { return a.setup === s.id; });
       if (!mine.length) return;
-      html += '<div class="rowhead" style="padding-top:22px">' +
+      html += '<div class="rowhead">' +
         '<h2>' + esc(s.name) + '</h2><span class="n">' + mine.length + '</span></div>' +
         '<div class="rail">' + mine.map(function (a) { return smallCard(a, uOf(a)); }).join('') + '</div>';
     });
@@ -268,6 +273,9 @@
   }
 
   /* ---------------- Channels ---------------- */
+
+  var FILTER_SVG = '<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">' +
+    '<path d="M3.5 5.5h13l-5 5.6V16l-3-1.6v-3.3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 
   function channelRow(s, count, tfs, cls, avgW) {
     var sub = tfs.length ? tfs.join(' · ') : 'Aaj koi alert nahi';
@@ -287,7 +295,11 @@
       '<span class="badge-sq">ALL</span>' +
       '<span class="grow"><span class="name">Saare signals</span>' +
       '<span class="meta">Har setup, har timeframe -- ek jagah</span></span>' +
-      '<span class="pill" style="background:#F2F4F7">' + all.length + '</span></a>';
+      '<span class="pill all">' + all.length + '</span></a>' +
+      '<a class="row" href="#/filter"><span class="badge-sq plain">' + FILTER_SVG + '</span>' +
+      '<span class="grow"><span class="name">Filter lagao</span>' +
+      '<span class="meta">Setup, timeframe, taraf aur band ki chaudai se chhaano</span></span>' +
+      '<span class="pill quiet">›</span></a>';
 
     var groups = [
       { title: 'BAND TODNA', ids: ['RSI_BB_Cross_Setup'], cls: 'eod' },

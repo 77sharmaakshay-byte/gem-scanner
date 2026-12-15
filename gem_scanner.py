@@ -1540,6 +1540,11 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         price_width_pctl,
     )
     out["bo_events"] = bo_events
+    sb_event = pd.Series("", index=df.index, dtype=object)
+    sb_event.iloc[-1] = _squeeze_break(
+        df.index, new_buy_setup, new_sell_setup, ha["HA_High"], ha["HA_Low"], high, low
+    )
+    out["sb_event"] = sb_event
     out["ha_body_ratio"] = ha_body_ratio
     out["strong_bull"] = strong_bull.astype(int)
     out["strong_bear"] = strong_bear.astype(int)
@@ -1862,6 +1867,71 @@ def _break_events(
     return json.dumps(events, separators=(",", ":"))
 
 
+SB_REACH = 20  # "squeeze ke baad band ke bahar close" kitni candle peeche tak dhoondhna
+
+
+def _squeeze_break(
+    index: pd.Index,
+    buy: pd.Series,
+    sell: pd.Series,
+    ha_high: pd.Series,
+    ha_low: pd.Series,
+    high: pd.Series,
+    low: pd.Series,
+) -> str:
+    """Sabse naya "squeeze ke baad HA close band ke bahar", JSON list ya "".
+
+    [dt, t, b, s, lvl, adt, at, ab]
+      dt  us candle ki tareekh YYYYMMDD, t waqt HHMM (intraday, warna 0)
+      b   kitni candle pehle (0 = aakhri candle)
+      s   1 = upper band ke upar (buy), 2 = lower band ke neeche (sell)
+      lvl buy mein us candle ka HA high (+buffer), sell mein HA low (-buffer)
+      adt/at/ab  ACTIVE kab hua: BAAD ki kisi candle ka asli high lvl ke paar
+          (sell mein low neeche). Abhi nahi hua to 0, 0, -1.
+
+    buy/sell wahi hain jo "Squeeze se breakout" channel chalata hai; yahan
+    sirf silsile ki PEHLI candle ghatna hai, taaki 5 candle band ke bahar
+    rehne par wo 5 alag breakout na ginein."""
+    if not isinstance(index, pd.DatetimeIndex) or len(index) < 3:
+        return ""
+    idx = index
+    if idx.tz is not None:
+        idx = idx.tz_convert(LOCAL_TIMEZONE).tz_localize(None)
+    intraday = pd.Series(idx).diff().median() < pd.Timedelta(days=1)
+    b = buy.to_numpy(dtype=bool)
+    s = sell.to_numpy(dtype=bool)
+    fresh_b = b & ~np.r_[False, b[:-1]]
+    fresh_s = s & ~np.r_[False, s[:-1]]
+    n = len(idx)
+    hits = np.flatnonzero((fresh_b | fresh_s)[max(0, n - 1 - SB_REACH):])
+    if not len(hits):
+        return ""
+    pos = int(hits[-1]) + max(0, n - 1 - SB_REACH)
+    is_buy = bool(fresh_b[pos])
+    lvl = (float(ha_high.iloc[pos]) + ENTRY_BUFFER) if is_buy \
+        else max(0.05, float(ha_low.iloc[pos]) - ENTRY_BUFFER)
+    if np.isnan(lvl):
+        return ""
+    stamp = lambda i: (
+        int(idx[i].strftime("%Y%m%d")),
+        idx[i].hour * 100 + idx[i].minute if intraday else 0,
+    )
+    after = (high.to_numpy(dtype=float)[pos + 1:] >= lvl) if is_buy \
+        else (low.to_numpy(dtype=float)[pos + 1:] <= lvl)
+    got = np.flatnonzero(after)
+    if len(got):
+        q = pos + 1 + int(got[0])
+        adt, at = stamp(q)
+        ab = n - 1 - q
+    else:
+        adt, at, ab = 0, 0, -1
+    dt, t = stamp(pos)
+    return json.dumps(
+        [dt, t, n - 1 - pos, 1 if is_buy else 2, round(lvl, 2), adt, at, ab],
+        separators=(",", ":"),
+    )
+
+
 def _events_or_none(value: Any) -> Optional[List[List[int]]]:
     if not isinstance(value, str) or not value:
         return None
@@ -1904,6 +1974,7 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
         "hab": int(last.get("ha_above_bb", 0)),
         "hbl": int(last.get("ha_below_bb", 0)),
         "ev": _events_or_none(last.get("bo_events")),
+        "sb": _events_or_none(last.get("sb_event")),
     }
 
 

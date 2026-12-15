@@ -1,4 +1,4 @@
-/* Scan by Akshay -- Squeeze funnel, Filter aur Stock detail.
+/* Scan by Akshay -- Squeeze funnel, Breakout aur Filter (stock ka panna stock.js mein).
    Saanjhe helper views.js se aate hain; dono milkar global.V banate hain. */
 (function (global) {
   'use strict';
@@ -211,7 +211,7 @@
         ? ' <span class="tag sqz">SQUEEZE</span>' : '';
       return '<a class="row" href="#/stock/' + esc(r.sym) + '/' + esc(r.tf) + '">' +
         '<span class="grow">' +
-          '<span class="name">' + esc(r.sym) + real + '</span>' +
+          '<span class="name">' + esc(r.sym) + real + ' ' + V.activeTag(r) + '</span>' +
           '<span class="meta">' + esc(meta) + '</span>' +
           '<span class="bar"><i class="' + (s.view === 'open' ? 'open' : '') + '" style="width:' + pct + '%"></i></span>' +
         '</span>' +
@@ -286,11 +286,9 @@
         (res.cut != null ? ' · cutoff ' + cutText(s.band, res.cut, res.scale) : '') + '</span></div>' +
     '</div>';
 
-    html += '<div class="btnrow">' +
-      '<button class="chip go" type="button" data-act="sq-view" data-v="tight"' +
-        ' aria-pressed="' + (!isOpen) + '" style="flex:1 1 0;justify-content:center;min-height:38px">Tight ho raha</button>' +
-      '<button class="chip go" type="button" data-act="sq-view" data-v="open"' +
-        ' aria-pressed="' + isOpen + '" style="flex:1 1 0;justify-content:center;min-height:38px">Squeeze khul gaya</button>' +
+    html += '<div class="seg">' +
+      '<button type="button" data-act="sq-view" data-v="tight" aria-pressed="' + (!isOpen) + '">Tight ho raha</button>' +
+      '<button type="button" data-act="sq-view" data-v="open" aria-pressed="' + isOpen + '">Squeeze khul gaya</button>' +
     '</div>';
 
     html += '<div class="label">RESULT · WIDTH KE HISAAB SE</div>' +
@@ -358,6 +356,9 @@
   }
 
   function hhmm(t) {
+    // Candle ka waqt uske BAND hone ka hai. 4H ki aakhri candle kaagaz par
+    // 17:15 par band hoti hai, par bazaar 15:30 par -- wahi dikhao.
+    if (t > 1530) t = 1530;
     return t ? Math.floor(t / 100) + ':' + ('0' + (t % 100)).slice(-2) : '';
   }
 
@@ -531,7 +532,8 @@
           '<span class="grow">' +
             '<span class="name">' + esc(it.sym) + ' ' + sideTag(it.side === 'up' ? 'BUY' : 'SELL') + '</span>' +
             '<span class="tfs">' + it.list.map(function (x) {
-              return '<span class="tag' + (x.key != null && x.key <= 20 ? ' sqz' : '') + '">' + esc(x.tf) + '</span>';
+              return '<span class="tag' + (V.activeTag(x.r) ? ' act ' + it.side : (x.key != null && x.key <= 20 ? ' sqz' : '')) +
+                '">' + esc(x.tf) + '</span>';
             }).join('') + '</span>' +
             '<span class="meta">' + esc(topTf.tf + ': ' + kindText(topTf.hit.e[2], it.side) + ' · ' +
               whenText(st, topTf.r, topTf.hit.e)) + '</span>' +
@@ -555,7 +557,8 @@
       return '<a class="row" href="#/stock/' + esc(r.sym) + '/' + esc(r.tf) + '">' +
         '<span class="grow">' +
           '<span class="name">' + esc(r.sym) + ' ' + sideTag(it.hit.side === 'up' ? 'BUY' : 'SELL') +
-            (pre != null && pre <= 20 ? ' <span class="tag sqz">TIGHT SE</span>' : '') + '</span>' +
+            (pre != null && pre <= 20 ? ' <span class="tag sqz">TIGHT SE</span>' : '') +
+            ' ' + V.activeTag(r) + '</span>' +
           '<span class="meta">' + esc(meta) + '</span>' +
           (sub ? '<span class="meta dim">' + esc(sub) + '</span>' : '') +
           '<span class="bar"><i style="width:' + Math.max(4, Math.round(frac * 100)) + '%"></i></span>' +
@@ -745,104 +748,14 @@
     return 'href="' + esc(web) + '" rel="noopener" data-act="tv" data-v="' + esc(sym) + '"';
   }
 
-  /* ---------------- Stock detail ---------------- */
-
-  function viewStock(st, sym, tf) {
-    var u = st.universe.filter(function (r) { return r.sym === sym && r.tf === tf; })[0];
-    var mine = st.allAlerts.filter(function (a) { return a.sym === sym; })
-      .sort(function (a, b) { return tfRank(a.tf) - tfRank(b.tf); });
-    var here = mine.filter(function (a) { return a.tf === tf; });
-
-    if (!u && !here.length) {
-      return '<p class="empty">' + esc(sym) + ' ' + esc(tf) + ' ka data feed mein nahi hai.</p>';
-    }
-
-    var side = here.length ? here[0].side : '';
-    var html = '<div class="wrap" style="padding-top:16px">' +
-      '<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">' +
-        '<div><div style="font-size:24px;font-weight:700;letter-spacing:-0.6px">' + esc(sym) + '</div>' +
-        '<div class="stamp" style="margin-top:3px">NSE · F&amp;O · ' + esc(tf) + '</div></div>' +
-        '<div style="text-align:right"><div style="font-size:22px;font-weight:600" class="num">' +
-          num(u ? u.close : (here[0] && here[0].close)) + '</div>' +
-          (side ? '<div style="margin-top:5px">' + sideTag(side) + '</div>' : '') +
-        '</div></div></div>';
-
-    if (u) {
-      html += '<div class="kv">' +
-        '<div><div class="k">RSI</div><div class="v num">' + num(u.rsi, 1) + '</div></div>' +
-        '<div><div class="k">BAND PTS</div><div class="v num">' + num(u.rsiw) +
-          (u.rwlo != null ? '<span class="lo"> / ' + num(u.rwlo) + '</span>' : '') +
-          '</div></div>' +
-        '<div><div class="k">LOW SE</div><div class="v num">' +
-          num(u.rratio2 != null ? u.rratio2 : u.rratio, 2) + 'x</div></div>' +
-        '<div><div class="k">100 CANDLE</div><div class="v num">' +
-          num(u.rpctl, 0) + '</div></div>' +
-      '</div>';
-      html += '<div class="kv">' +
-        '<div><div class="k">SQ%</div><div class="v num">' + num(u.sq, 1) + '</div></div>' +
-        '<div><div class="k">PRICE BB%</div><div class="v num">' + num(u.prw) +
-          (u.pwlo != null ? '<span class="lo"> / ' + num(u.pwlo) + '</span>' : '') +
-          '</div></div>' +
-        '<div><div class="k">LOW SE</div><div class="v num">' +
-          num(u.pratio2 != null ? u.pratio2 : u.pratio, 2) + 'x</div></div>' +
-        '<div><div class="k">100 CANDLE</div><div class="v num">' +
-          num(u.ppctl, 0) + '</div></div>' +
-      '</div>';
-
-      var bits = [];
-      // "Kitni aur tight ho sakti hai" -- 7.99% apne aap mein tight lagta hai,
-      // par is stock ki apni 100-candle low 4.53% ho to baat badal jaati hai.
-      if (u.prw != null && u.pwlo != null && u.pwlo > 0) {
-        var room = u.prw / u.pwlo;
-        bits.push(room <= 1.05
-          ? 'Price band <b>100 candle ki sabse patli</b> ke aas-paas (' + num(u.prw, 2) + '%)'
-          : 'Price band <b>' + num(u.prw, 2) + '%</b> -- is stock ki 100-candle sabse patli <b>' +
-            num(u.pwlo, 2) + '%</b> hai, yaani abhi <b>' + num(room, 1) + 'x</b> chaudi');
-      }
-      if (u.sqz_ago === 0) bits.push('RSI band ki chaudai <b>apne 20-bar low par</b>');
-      else if (u.sqz_ago < 999) bits.push('RSI band chaudai low se <b>' + u.sqz_ago + ' candle</b> door');
-      if (u.rsq) bits.push('RSI par <b>asli squeeze</b> (BB, Keltner ke andar)');
-      if (u.psq) bits.push('Price par <b>asli squeeze</b> (BB, Keltner ke andar)');
-      if (u.hab) bits.push('HA close upper BB ke <b>upar</b>');
-      if (u.hbl) bits.push('HA close lower BB ke <b>neeche</b>');
-      if (u.mbb_b) bits.push('Mid-BB ke <b>upar</b> close');
-      if (u.mbb_s) bits.push('Mid-BB ke <b>neeche</b> close');
-      if (bits.length) html += '<div class="note">' + bits.join('<br>') + '</div>';
-      html += '<div class="note">Candle: ' + esc(u.ts) + '</div>';
-    }
-
-    if (here.length && here[0].entry) {
-      html += '<div class="panel" style="background:#121A16;border-color:#23312B">' +
-        '<div class="panel-head"><span class="k" style="color:#3DDC97">ENTRY TRIGGER</span></div>' +
-        '<div style="margin-top:7px;font-size:14px;font-weight:600;line-height:1.45">' +
-        (side === 'SELL' ? 'Candle ka low ' : 'Candle ka high ') +
-        '<span class="num">' + num(here[0].entry) + '</span> break ho to lena</div></div>';
-    }
-
-    html += evLines(st, u);
-
-    if (mine.length) {
-      html += '<div class="label">ISKE ALERTS</div>' + mine.map(function (a) {
-        return '<a class="row" href="#/stock/' + esc(sym) + '/' + esc(a.tf) + '">' +
-          '<span class="badge-sq">' + esc(a.tf) + '</span>' +
-          '<span class="grow"><span class="name">' + esc(setupName(a.setup)) + '</span>' +
-          '<span class="meta">' + esc(sqzText(a.sqz_ago) || ('SQ% ' + num(a.sq, 1))) + '</span></span>' +
-          (a.side ? sideTag(a.side) : '') + '</a>';
-      }).join('');
-    }
-
-    html += '<div class="btnrow"><a class="btn wide" ' + tvLink(sym) + '>' +
-      'TradingView mein kholo</a></div><div class="spacer"></div>';
-    return html;
-  }
-
   V.squeeze = viewSqueeze;
   V.breakout = viewBreakout;
   V.boRows = boRows;
   V.boList = boList;
   V.boNote = boNote;
   V.filter = viewFilter;
-  V.stock = viewStock;
+  V.tvLink = tvLink;
+  V.evLines = evLines;
   V.funnelRows = funnelRows;
   V.funnelList = funnelList;
   V.cutText = cutText;
