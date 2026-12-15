@@ -1530,6 +1530,15 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     # HA close band ke andar se bahar kab gaya (0 = isi candle).
     out["ha_break_up_ago"] = _bars_since_true(ha_above_bb & ~ha_above_bb.shift(1, fill_value=False))
     out["ha_break_dn_ago"] = _bars_since_true(ha_below_bb & ~ha_below_bb.shift(1, fill_value=False))
+    # Din-wise: wahi chaar ghatnayein, par "kis trading din" ke hisaab se.
+    # Sirf aakhri row mein matlab rakhta hai -- feed wahi row padhti hai.
+    for name, mask in _day_masks(df.index, {
+        "rsi_day_up": rsi_bb_cross_buy,
+        "rsi_day_dn": rsi_bb_cross_sell,
+        "ha_day_up": ha_above_bb & ~ha_above_bb.shift(1, fill_value=False),
+        "ha_day_dn": ha_below_bb & ~ha_below_bb.shift(1, fill_value=False),
+    }).items():
+        out[name] = mask
     out["ha_body_ratio"] = ha_body_ratio
     out["strong_bull"] = strong_bull.astype(int)
     out["strong_bear"] = strong_bear.astype(int)
@@ -1780,6 +1789,50 @@ def visible_squeeze_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 # (stock, timeframe), chahe us par koi alert bana ho ya nahi.
 ALL_SCAN_ROWS: List[Dict[str, Any]] = []
 
+# App ke "kis din toota" chips ke liye: pichhle 4 trading din, YYYY-MM-DD.
+# Har daily-ya-chhote frame se bharta hai; feed_export ise feed mein likhta hai.
+RECENT_DAYS: set = set()
+DAY_MASK_DAYS = 4   # app mein kitne din ke chips
+DAY_MASK_BITS = 7   # mask kitne kaam-kaaji din peeche tak jaata hai (chhutti ki gunjaish)
+
+
+def _day_masks(index: pd.Index, events: Dict[str, pd.Series]) -> Dict[str, int]:
+    """Har event ke liye mask: bit d = wo event aakhri candle ke din se d
+    kaam-kaaji din (Mon-Fri) pehle hua. 1D se bade frame par -1 -- wahan
+    "kal" ka koi matlab nahi banta.
+
+    Ginti tareekh se hai, frame ke apne dino ki position se nahi: Yahoo kabhi
+    kisi stock ka ek din ka candle chhod deta hai, aur position se ginne par
+    us stock ka "kal" baaki sab se ek din khisak jaata tha."""
+    blank = {name: -1 for name in events}
+    if not isinstance(index, pd.DatetimeIndex) or len(index) < 3:
+        return blank
+    idx = index
+    if idx.tz is not None:
+        idx = idx.tz_convert(LOCAL_TIMEZONE).tz_localize(None)
+    if pd.Series(idx).diff().median() > pd.Timedelta(days=1):
+        return blank
+    dates = idx.normalize().values.astype("datetime64[D]")
+    back = np.busday_count(dates, dates[-1])
+    recent = back < DAY_MASK_BITS
+    RECENT_DAYS.update(str(d) for d in np.unique(dates[recent]))
+    out: Dict[str, int] = {}
+    for name, flags in events.items():
+        arr = flags.to_numpy(dtype=bool) & recent
+        mask = 0
+        for d in np.unique(back[arr]):
+            mask |= 1 << int(d)
+        out[name] = mask
+    return out
+
+
+def _mask_or_none(value: Any) -> Optional[int]:
+    try:
+        got = int(value)
+    except (TypeError, ValueError):
+        return None
+    return got if got >= 0 else None
+
 
 def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
     """App ke squeeze funnel ke liye ek chhota row.
@@ -1816,6 +1869,10 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
         "rxd": int(last.get("rsi_cross_sell_ago", 999)),
         "hxu": int(last.get("ha_break_up_ago", 999)),
         "hxd": int(last.get("ha_break_dn_ago", 999)),
+        "rdu": _mask_or_none(last.get("rsi_day_up")),
+        "rdd": _mask_or_none(last.get("rsi_day_dn")),
+        "hdu": _mask_or_none(last.get("ha_day_up")),
+        "hdd": _mask_or_none(last.get("ha_day_dn")),
         "mbb_b": int(last.get("mid_bb_buy_setup", 0)),
         "mbb_s": int(last.get("mid_bb_sell_setup", 0)),
     }
@@ -2206,6 +2263,7 @@ def main() -> None:
                 mid_bb_due_tfs,
                 rsi_cross_due_tfs,
                 late_eod=is_late_eod(),
+                days=sorted(RECENT_DAYS, reverse=True)[:DAY_MASK_DAYS],
             )
 
     print("\nDone.")

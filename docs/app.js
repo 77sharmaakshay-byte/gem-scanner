@@ -22,7 +22,7 @@
     univTfs: [],
     filter: { setups: [], tfs: [], side: '', maxBars: 999, maxWidth: 0 },
     sq: { tf: '1D', band: 'rsi', scale: 'best', view: 'tight', top: 25, bars: 4 },
-    bo: { tf: '1D', trig: 'rsi', side: '*', bars: 2, band: 'rsi', scale: 'best', view: 'tight', top: 25 },
+    bo: { tf: '1D', trig: 'rsi', side: '*', bars: 2, day: null, band: 'rsi', scale: 'best', view: 'tight', top: 25 },
     runNote: '',
     loadError: ''
   };
@@ -99,6 +99,7 @@
   function adopt(feed) {
     st.feed = feed;
     st.universe = toObjects(feed.universe);
+    st.days = Array.isArray(feed.days) ? feed.days : [];
     st.allAlerts = toObjects(feed.alerts).concat(absoluteRows(st.universe));
 
     var seen = {};
@@ -396,7 +397,9 @@
     else if (act === 'sq-scale') { st.sq.scale = val; writeJSON(LS_SQ, st.sq); render(); }
     else if (act.indexOf('bo-') === 0 && act !== 'bo-range') {
       var k = act.slice(3);
-      st.bo[k] = k === 'bars' ? parseInt(val, 10) : val;
+      st.bo[k] = (k === 'bars' || k === 'day') ? parseInt(val, 10) : val;
+      // Candle aur din ek doosre ki jagah lete hain -- ek chuno to doosra hat jaata hai.
+      if (k === 'bars') st.bo.day = null;
       writeJSON(LS_BO, st.bo); render();
     }
     else if (act === 'f-setup') {
@@ -510,6 +513,7 @@
     pick('trig', ['rsi', 'price', 'both']);
     pick('side', ['*', 'up', 'dn']);
     pick('bars', [0, 1, 2, 3, 5]);
+    pick('day', [0, 1, 2, 3]);
     pick('band', ['rsi', 'price', 'both']);
     pick('scale', ['best', 'abs', 'pctl', 'rel']);
     if (typeof savedBo.top === 'number') st.bo.top = savedBo.top;

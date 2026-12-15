@@ -326,7 +326,60 @@
   // {side:'up'|'dn', ago:n} ya null. Purani feed mein rxu/hxu nahi hote:
   // RSI ka cross tab pata hi nahi chal sakta; price ke liye hab/hbl (abhi
   // bahar hai ya nahi) kaam aa jaata hai, bas "kab" nahi pata hota.
-  function boHit(r, b) {
+  // Din wala tareeka: feed.days = pichhle trading din (naya pehle), aur har
+  // row mein mask ki "kis din toota", row ke apne aakhri candle ke din se
+  // peeche ginta hua. Chuni hui tareekh ko har row ke apne din se naapte hain.
+  // Mon-Fri din 'from' se 'to' tak (from shaamil, to nahi) -- scanner ka
+  // np.busday_count yahi ginta hai. Chhuttiyan dono taraf ek jaisi gini
+  // jaati hain, isliye tareekh aur bit ka jod hamesha sahi rehta hai.
+  function busdays(from, to) {
+    var a = new Date(from + 'T00:00:00Z'), b = new Date(to + 'T00:00:00Z');
+    var n = 0;
+    for (var t = a.getTime(); t < b.getTime() && n < 40; t += 86400000) {
+      var wd = new Date(t).getUTCDay();
+      if (wd !== 0 && wd !== 6) n++;
+    }
+    return a.getTime() > b.getTime() ? -1 : n;
+  }
+
+  function dayBit(st, r, mask, day) {
+    var want = st.days && st.days[day];
+    var mine = String(r.ts || '').slice(0, 10);
+    if (mask == null || !want || mine.length < 10) return null;
+    var d = busdays(want, mine);
+    return d >= 0 && d < 7 && ((mask >> d) & 1) === 1;
+  }
+
+  function boHitDay(st, r, b) {
+    var one = function (dir) {
+      var rsiOk = dayBit(st, r, dir === 'up' ? r.rdu : r.rdd, b.day);
+      var prOk = dayBit(st, r, dir === 'up' ? r.hdu : r.hdd, b.day);
+      if (b.trig === 'rsi') return !!rsiOk;
+      if (b.trig === 'price') return !!prOk;
+      return !!rsiOk && !!prOk;
+    };
+    var up = b.side !== 'dn' && one('up');
+    var dn = b.side !== 'up' && one('dn');
+    if (!up && !dn) return null;
+    // Ek hi din dono taraf toota ho to jo abhi bahar hai wahi taraf.
+    if (up && dn) return { side: r.hbl && !r.hab ? 'dn' : 'up', ago: -1, twice: true };
+    return { side: up ? 'up' : 'dn', ago: -1 };
+  }
+
+  function dayName(st, day) {
+    var iso = st.days && st.days[day];
+    var base = day === 0 ? 'Aaj' : day === 1 ? 'Kal' : day + ' din pehle';
+    if (!iso) return base;
+    var mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    // "Aaj/Kal" tabhi sach hai jab feed ka sabse naya din sach much aaj ho.
+    var now = new Date();
+    var today = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
+    var date = parseInt(iso.slice(8, 10), 10) + ' ' + mon[parseInt(iso.slice(5, 7), 10) - 1];
+    return st.days[0] === today ? base + ' · ' + date : date;
+  }
+
+  function boHit(r, b, st) {
+    if (b.day != null && st) return boHitDay(st, r, b);
     var one = function (dir) {
       var rx = agoNum(dir === 'up' ? r.rxu : r.rxd);
       var hx = agoNum(dir === 'up' ? r.hxu : r.hxd);
@@ -346,18 +399,19 @@
 
   function boRows(st) {
     var b = st.bo;
-    return funnelRows(st, b, function (r) { return !!boHit(r, b); });
+    return funnelRows(st, b, function (r) { return !!boHit(r, b, st); });
   }
 
   function boLead(st) {
     var b = st.bo;
     return function (r) {
-      var hit = boHit(r, b);
+      var hit = boHit(r, b, st);
       var up = hit.side === 'up';
       var what = b.trig === 'rsi' ? 'RSI band ke ' + (up ? 'upar nikla' : 'neeche nikla')
         : b.trig === 'price' ? 'HA close ' + (up ? 'upper band ke upar' : 'lower band ke neeche')
         : 'RSI + HA close dono ' + (up ? 'upar' : 'neeche');
-      var when = hit.ago < 0 ? '' : hit.ago === 0 ? ' · isi candle' : ' · ' + hit.ago + ' candle pehle';
+      var when = b.day != null ? ' · ' + dayName(st, b.day) + (hit.twice ? ' (dono taraf)' : '')
+        : hit.ago < 0 ? '' : hit.ago === 0 ? ' · isi candle' : ' · ' + hit.ago + ' candle pehle';
       return { side: up ? 'BUY' : 'SELL', text: what + when };
     };
   }
@@ -366,6 +420,15 @@
     var b = st.bo;
     var pool = st.universe.filter(function (r) { return r.tf === b.tf; });
     if (!pool.length) return '<p class="empty">' + esc(b.tf) + ' ka data abhi feed mein nahi hai.</p>';
+    if (b.day != null) {
+      if (!st.days || !st.days.length || !pool.some(function (r) { return r.rdu != null; })) {
+        return '<p class="empty">' + esc(b.tf) + ' par din wala data ' +
+          (['2D', '3D', '1W', '1M', '6M'].indexOf(b.tf) >= 0
+            ? 'nahi banta -- ye 1D tak ke timeframe par chalta hai.'
+            : 'agle scan ke baad aayega.') + '</p>';
+      }
+      return '<p class="empty">' + esc(dayName(st, b.day)) + ' ko aisa koi stock nahi.</p>';
+    }
     var fresh = pool.some(function (r) { return r.rxu != null; });
     if (!fresh && b.trig !== 'price') {
       return '<p class="empty">' + esc(b.tf) + ' par RSI cross ka data agle scan ke baad aayega. ' +
@@ -404,7 +467,14 @@
     html += '<div class="label">KITNI CANDLE PEHLE TAK</div><div class="chips">' +
       [0, 1, 2, 3, 5].map(function (v) {
         return '<button class="chip" type="button" data-act="bo-bars" data-v="' + v + '"' +
-          ' aria-pressed="' + (b.bars === v) + '">' + (v === 0 ? 'Isi candle' : v + ' tak') + '</button>';
+          ' aria-pressed="' + (b.day == null && b.bars === v) + '">' + (v === 0 ? 'Isi candle' : v + ' tak') + '</button>';
+      }).join('') + '</div>';
+
+    // Ya poora din chuno: us din jis kisi candle par toota, sab aayenge.
+    html += '<div class="label">YA KIS DIN TOOTA</div><div class="chips">' +
+      [0, 1, 2, 3].map(function (v) {
+        return '<button class="chip" type="button" data-act="bo-day" data-v="' + v + '"' +
+          ' aria-pressed="' + (b.day === v) + '">' + esc(dayName(st, v)) + '</button>';
       }).join('') + '</div>';
 
     html += '<div class="label">BAND KITNI TIGHT · KIS SE NAAPEIN</div>' +

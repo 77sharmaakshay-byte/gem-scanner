@@ -68,6 +68,10 @@ UNIVERSE_COLS = [
     "rxd",
     "hxu",
     "hxd",
+    "rdu",
+    "rdd",
+    "hdu",
+    "hdd",
     "mbb_b",
     "mbb_s",
 ]
@@ -219,6 +223,7 @@ def write_feed(
     mid_bb_tfs: Sequence[str],
     cross_tfs: Sequence[str],
     late_eod: bool = False,
+    days: Optional[Sequence[str]] = None,
 ) -> Optional[str]:
     """Feed likho aur path return karo (ya None agar fail ho)."""
     scanned_sets = {
@@ -286,6 +291,9 @@ def write_feed(
             "late_eod": bool(late_eod),
         },
         "tf_updated": tf_updated,
+        # Pichhle trading din, naya pehle. Is run mein koi daily-ya-chhota
+        # frame na chala ho to purani list hi rehti hai.
+        "days": list(days) if days else list(old.get("days") or []),
         "counts": {
             "alerts": len(alerts),
             "universe": len(universe),
