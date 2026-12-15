@@ -594,3 +594,5 @@ label.field input {
 .stepn { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 7px;
   border-radius: 50%; background: var(--accent); color: #06080B; font-size: 10px; font-weight: 800; letter-spacing: 0; }
 .panel .ends + .ends { margin-top: 4px; }
+.panel .chip.wait { color: var(--wait); border-color: rgba(246, 185, 74, .35); }
+.panel .chip.wait[aria-pressed="true"] { background: var(--wait); color: #06080B; }

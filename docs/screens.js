@@ -341,6 +341,7 @@
   }
 
   function dayName(st, day) {
+    if (day === -1) return 'Aaj · candle chal rahi hai';
     var iso = st.days && st.days[day];
     var base = day === 0 ? 'Aaj' : day === 1 ? 'Kal' : day === 2 ? 'Parso' : day + ' din pehle';
     if (!iso) return base;
@@ -376,6 +377,14 @@
 
   // Row par chhanni se guzarne wali sabse nayi ghatna, ya null.
   function boHit(st, r, b, side) {
+    if (b.when === 'day' && b.day === -1) {
+      // Chalti 1D candle: scanner ki alag list se, pakki closing se nahi.
+      var lv = st.live && st.live.map[r.sym];
+      if (!lv || !lv.k) return null;
+      var le = [0, 0, lv.k, lv.rp, lv.pp, 0];
+      var ls = evSide(lv.k, b.trig, side == null ? b.side : side);
+      return ls ? { e: le, side: ls, live: lv } : null;
+    }
     var ev = r.ev;
     if (!Array.isArray(ev) || !ev.length) return null;
     var need = -1;
@@ -432,6 +441,7 @@
     var b = st.bo;
     var pool = st.universe.filter(function (r) { return r.tf === b.tf; });
     var ready = pool.some(function (r) { return Array.isArray(r.ev); });
+    var live = b.when === 'day' && b.day === -1;
     var hits = {}, up = 0, dn = 0;
     pool.forEach(function (r) {
       var any = boHit(st, r, b, '*');
@@ -460,7 +470,7 @@
     }
     var max = items.length;
     var top = Math.max(1, Math.min(b.top || max, max || 1));
-    return { rows: items.slice(0, top), max: max, pool: pool.length, up: up, dn: dn, ready: ready };
+    return { rows: items.slice(0, top), max: max, pool: pool.length, up: up, dn: dn, ready: ready, live: live };
   }
 
   // Sab timeframe: ek hi stock kitne TF par, ek hi taraf, toota. Ek TF ka
@@ -504,6 +514,8 @@
     // Width usi band ki jo step 1 mein chuna; bade TF par din nahi chalta.
     st.bo.band = st.bo.trig;
     if (BIG_TFS.indexOf(st.bo.tf) >= 0) st.bo.when = 'bars';
+    // "Closing baaki" sirf 1D par aur sirf jab aaj ki chalti list ho.
+    if (st.bo.day === -1 && (st.bo.tf !== '1D' || !st.live)) st.bo.day = 0;
     return st.bo.tf === 'all' ? boAll(st) : boOne(st);
   }
 
@@ -511,6 +523,11 @@
     var b = st.bo;
     if (!res.pool) return '<p class="empty">' + esc(b.tf) + ' ka data abhi feed mein nahi hai.</p>';
     if (!res.ready) return '<p class="empty">Breakout ka data agle scan ke baad aayega.</p>';
+    if (res.live) return '<p class="empty">Abhi kisi stock ki 1D candle is chhanni par band ke bahar nahi.</p>';
+    if (b.tf === '1D' && b.when === 'day' && b.day === 0 && st.live) {
+      return '<p class="empty">1D ki aaj ki pakki closing 3:30 ke baad aayegi. ' +
+        'Abhi kaun band ke bahar chal raha hai, uske liye upar "Abhi · closing baaki" chuno.</p>';
+    }
     if (b.when === 'day' && !res.all && ['2D', '3D', '1W', '1M', '6M'].indexOf(b.tf) >= 0) {
       return '<p class="empty">' + esc(b.tf) + ' par din nahi chalta -- wahan ek candle hi kai din ki hai. ' +
         'Upar "Candle" chuno.</p>';
@@ -553,8 +570,10 @@
     return res.rows.map(function (it) {
       var r = it.r, e = it.hit.e;
       var pre = preKey(e, b.band);
-      var now = r[wkey] == null ? '' : 'abhi ' + num(r[wkey], 1) + (wkey === 'prw' ? '%' : ' pts');
-      var meta = [kindText(e[2], it.hit.side), whenText(st, r, e)].join(' · ');
+      var now = r[wkey] == null ? '' : (it.hit.live ? 'kal tak ' : 'abhi ') + num(r[wkey], 1) + (wkey === 'prw' ? '%' : ' pts');
+      var lv = it.hit.live;
+      var meta = [kindText(e[2], it.hit.side), lv ? 'abhi ' + num(lv.close, 2) + ' · ' + st.live.at + ' tak'
+        : whenText(st, r, e)].join(' · ');
       var sub = [tightText(e, b.band), now].filter(Boolean).join(' · ');
       var isPre = b.scale === 'pre';
       var big = isPre ? (pre == null ? '--' : String(pre)) : num(r[wkey], 1) + (wkey === 'prw' ? '%' : '');
@@ -563,18 +582,21 @@
         '<span class="grow">' +
           '<span class="name">' + esc(r.sym) + ' ' + sideTag(it.hit.side === 'up' ? 'BUY' : 'SELL') +
             (pre != null && pre <= 20 ? ' <span class="tag sqz">TIGHT SE</span>' : '') +
-            ' ' + V.activeTag(r) + '</span>' +
+            ' ' + (lv ? '<span class="tag wait">CLOSING BAAKI</span>' : V.activeTag(r)) + '</span>' +
           '<span class="meta">' + esc(meta) + '</span>' +
           (sub ? '<span class="meta dim">' + esc(sub) + '</span>' : '') +
           '<span class="bar"><i style="width:' + Math.max(4, Math.round(frac * 100)) + '%"></i></span>' +
         '</span>' +
         '<span class="right"><span class="big num">' + big + '</span>' +
-        '<span class="small">' + (isPre ? 'pctl pehle' : 'width abhi') + '</span></span>' +
+        '<span class="small">' + (isPre ? 'pctl pehle' : it.hit.live ? 'width kal tak' : 'width abhi') + '</span></span>' +
       '</a>';
     }).join('');
   }
 
   function boNote(st, res) {
+    if (res.live) {
+      return res.max + ' stock abhi band ke bahar · ' + st.live.at + ' tak · 3:30 tak badal sakta hai';
+    }
     return res.all
       ? res.max + ' stock do ya zyada timeframe par toote · ' + res.pool + ' mein se'
       : res.max + ' stock ne band toda · ' + res.pool + ' mein se (' + st.bo.tf + ')';
@@ -629,7 +651,8 @@
         : (b.bars === 0 ? 'isi candle' : b.bars + ' candle tak'))) +
       (big ? '' : seg('bo-when', [{ id: 'day', name: 'Din se' }, { id: 'bars', name: 'Candle se' }], b.when)) +
       '<div class="chips scroll inpanel">' + (day
-        ? [0, 1, 2, 3].map(function (v) { return chip('bo-day', v, b.day === v, dayShort(st, v)); }).join('') +
+        ? (b.tf === '1D' && st.live ? chip('bo-day', -1, b.day === -1, 'Abhi · closing baaki', ' wait') : '') +
+          [0, 1, 2, 3].map(function (v) { return chip('bo-day', v, b.day === v, dayShort(st, v)); }).join('') +
           chip('bo-span', b.span ? '0' : '1', !!b.span, 'tab se ab tak', ' go')
         : [0, 1, 2, 3, 5].map(function (v) {
             return chip('bo-bars', v, b.bars === v, v === 0 ? 'Isi candle' : v + ' tak');
@@ -651,7 +674,7 @@
       '<div class="ends"><span id="bo-note">' + esc(boNote(st, res)) + '</span></div>' +
     '</div>';
 
-    html += '<div class="label">' + (res.all ? 'RESULT · ZYADA TIMEFRAME PEHLE'
+    html += '<div class="label">' + (res.live ? 'ABHI BAND KE BAHAR · CLOSING BAAKI' : res.all ? 'RESULT · ZYADA TIMEFRAME PEHLE'
         : b.scale === 'pre' ? 'RESULT · TODNE SE PEHLE SABSE TIGHT' : 'RESULT · ABHI SABSE TIGHT') + '</div>' +
       '<div id="bo-list">' + boList(st, res) + '</div><div class="spacer"></div>';
     return html;

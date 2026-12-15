@@ -101,10 +101,30 @@
     return out;
   }
 
+  // 1D ki chalti candle: "abhi band ke bahar, closing baaki". Tabhi maano jab
+  // list aaj ki ho aur 1D ka asli (pakki closing wala) scan us din ka na aaya ho.
+  function liveOf(feed, universe) {
+    var lv = feed.live;
+    if (!lv || lv.tf !== '1D' || !Array.isArray(lv.rows) || !Array.isArray(lv.cols) || !lv.day) return null;
+    var now = new Date();
+    var today = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
+    if (lv.day !== today) return null;
+    var closed = universe.some(function (r) { return r.tf === '1D' && String(r.ts || '').slice(0, 10) >= lv.day; });
+    if (closed) return null;
+    var map = {};
+    lv.rows.forEach(function (row) {
+      var o = {};
+      lv.cols.forEach(function (c, i) { o[c] = row[i]; });
+      map[o.sym] = o;
+    });
+    return { day: lv.day, at: String(lv.at || '').replace(/^0/, ''), seen: lv.seen || 0, map: map };
+  }
+
   function adopt(feed) {
     st.feed = feed;
     st.universe = toObjects(feed.universe);
     st.days = Array.isArray(feed.days) ? feed.days : [];
+    st.live = liveOf(feed, st.universe);
     st.allAlerts = toObjects(feed.alerts).concat(absoluteRows(st.universe));
 
     var seen = {};
@@ -587,7 +607,7 @@
     pick('trig', ['rsi', 'price', 'both']);
     pick('side', ['*', 'up', 'dn']);
     pick('bars', [0, 1, 2, 3, 5]);
-    pick('day', [0, 1, 2, 3]);
+    pick('day', [-1, 0, 1, 2, 3]);
     pick('band', ['rsi', 'price', 'both']);
     pick('scale', ['pre', 'best', 'abs', 'pctl', 'rel']);
     st.bo.span = savedBo.span === true;

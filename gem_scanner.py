@@ -1978,6 +1978,87 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
     }
 
 
+LIVE_TF = "1D"
+LIVE_COLS = ["sym", "close", "k", "rp", "pp", "sb"]
+LIVE_BATCH = 60
+
+
+def scan_live_daily(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, Any]]:
+    """Bazaar chalte waqt: aaj ki 1D candle ABHI kis stock par band ke bahar hai.
+
+    1D ke asli rows 3:35 PM ke baad hi bante hain -- pakki closing par. Ye
+    unhe chhuta nahi aur koi alert nahi bhejta; sirf app ko ek alag list
+    deta hai: "abhi band ke bahar, closing baaki". Candle chal rahi hai, to
+    3:30 tak ye list badal sakti hai.
+
+    Row: [sym, close, k, rp, pp, sb] -- k/rp/pp wahi jo `ev` mein (aaj ki
+    candle ki ghatna), sb = 1/2 agar squeeze ke baad band ke bahar (buy/sell).
+    Sirf wahi stock jinki aaj ki candle par kuch toota hai."""
+    assert_yfinance()
+    if MAX_STOCKS:
+        syms_nse = syms_nse[:MAX_STOCKS]
+        syms_yf = syms_yf[:MAX_STOCKS]
+    now = _local_now_naive()
+    today = now.normalize()
+    rows: List[List[Any]] = []
+    seen = 0
+    for start in range(0, len(syms_yf), LIVE_BATCH):
+        part_yf = syms_yf[start:start + LIVE_BATCH]
+        part_nse = syms_nse[start:start + LIVE_BATCH]
+        try:
+            data = yf.download(
+                part_yf, interval="1d", period="2y", progress=False,
+                auto_adjust=False, actions=False, threads=True, group_by="ticker",
+            )
+        except Exception as exc:
+            print(f"Live 1D: batch {start} download fail ({exc})")
+            continue
+        if data is None or data.empty:
+            continue
+        for nse, yf_sym in zip(part_nse, part_yf):
+            try:
+                if isinstance(data.columns, pd.MultiIndex):
+                    if yf_sym not in data.columns.get_level_values(0):
+                        continue
+                    df = data[yf_sym]
+                else:
+                    df = data
+                df = df.dropna(subset=["Close"])
+                if len(df) < MIN_BARS_SCAN:
+                    continue
+                # Aaj ki candle hi nahi aayi to ye stock chhodo -- kal ki
+                # band ho chuki candle ko "chal rahi" kehna jhooth hoga.
+                if _to_local_naive(df.index[-1]).normalize() != today:
+                    continue
+                seen += 1
+                sig = compute_scan_frame(df)
+                if sig.empty:
+                    continue
+                row = feed_universe_row(nse, LIVE_TF, sig.iloc[-1])
+                ev = row.get("ev") or []
+                sb = row.get("sb") or []
+                k, rp, pp = 0, -1, -1
+                if ev and ev[0][1] == 0:
+                    k, rp, pp = ev[0][2], ev[0][3], ev[0][4]
+                side = sb[3] if (len(sb) >= 4 and sb[2] == 0) else 0
+                if k or side:
+                    rows.append([nse, row.get("close"), k, rp, pp, side])
+            except Exception as exc:
+                print(f"Live 1D: {nse} chhoda ({exc})")
+    if not seen:
+        print("Live 1D: kisi stock ki aaj ki candle nahi mili, list nahi bani.")
+        return None
+    print(f"Live 1D: {seen} stock dekhe, {len(rows)} abhi band ke bahar.")
+    return {
+        "tf": LIVE_TF,
+        "day": today.strftime("%Y-%m-%d"),
+        "at": now.strftime("%I:%M %p"),
+        "seen": seen,
+        "cols": LIVE_COLS,
+        "rows": rows,
+    }
+
+
 def run_scanner(
     syms_nse: List[str],
     syms_yf: List[str],
@@ -2355,6 +2436,17 @@ def main() -> None:
 
             export_excel(outputs)
             export_to_google_sheet(outputs, scanned_str, due_tfs, mid_bb_due_tfs, rsi_cross_due_tfs)
+            # Bazaar chalte waqt 1D ki chalti candle. 3:35 ke baad asli 1D
+            # scan chalta hai, tab ye list khaali karke bheji jaati hai.
+            live = None
+            if LIVE_TF in due_tfs:
+                live = {}
+            elif in_scan_window() and not is_eod_now():
+                try:
+                    live = scan_live_daily(syms_nse, syms_yf)
+                except Exception as exc:
+                    print(f"Live 1D: poora pass fail ({exc}); purani list rahegi.")
+
             write_feed(
                 outputs,
                 ALL_SCAN_ROWS,
@@ -2364,6 +2456,7 @@ def main() -> None:
                 rsi_cross_due_tfs,
                 late_eod=is_late_eod(),
                 days=sorted(RECENT_DAYS, reverse=True)[:DAY_CHIPS],
+                live=live,
             )
 
     print("\nDone.")
