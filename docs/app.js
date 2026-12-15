@@ -23,7 +23,7 @@
     univTfs: [],
     filter: { setups: [], tfs: [], side: '', maxBars: 999, maxWidth: 0 },
     sq: { tf: '1D', band: 'rsi', scale: 'best', view: 'tight', top: 25, bars: 4 },
-    bo: { tf: '1H', when: 'day', day: 0, span: false, bars: 2, trig: 'both', side: '*',
+    bo: { tf: '1H', when: 'day', day: 0, span: false, bars: 2, trig: 'price', side: '*',
           band: 'rsi', scale: 'pre', top: 25 },
     // Khojo aur stock ka panna: kis timeframe par, kab hua, kis haal mein.
     sx: { tf: '1D', when: '*', state: '*', q: '', recent: [] },
@@ -353,7 +353,11 @@
     // Sirf patti khiskao, panna nahi -- scrollIntoView panne ko bhi hila deta hai.
     Array.prototype.forEach.call(app.querySelectorAll('.chips.scroll'), function (strip) {
       var picked = strip.querySelector('.chip[aria-pressed="true"]');
-      if (picked) strip.scrollLeft = picked.offsetLeft - (strip.clientWidth - picked.offsetWidth) / 2;
+      if (picked) {
+        // Patti ke andar chip ki jagah -- offsetLeft panel se naapta hai, isliye rect se.
+        var at = picked.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+        strip.scrollLeft = at - (strip.clientWidth - picked.offsetWidth) / 2;
+      }
     });
 
     var tab = page === 'stock' ? 'search' : (page === 'filter' || page === 'settings') ? '' : page;
@@ -457,6 +461,8 @@
       var k = act.slice(3);
       st.bo[k] = (k === 'bars' || k === 'day') ? parseInt(val, 10)
         : k === 'span' ? val === '1' : val;
+      // Bade TF se chhote par lautne par phir din se chhano.
+      if (k === 'tf' && ['2D', '3D', '1W', '1M', '6M'].indexOf(val) < 0) st.bo.when = 'day';
       writeJSON(LS_BO, st.bo); render();
     }
     else if (act === 'f-setup') {

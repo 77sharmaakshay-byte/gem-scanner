@@ -308,13 +308,15 @@
   //   t  candle ka waqt HHMM (intraday)
   // Baaki sab -- kab, kya, kis taraf, kitna tight -- yahin phone par chhanta hai.
   var TRIGS = [
-    { id: 'both', name: 'RSI + Price saath' },
-    { id: 'rsi', name: 'RSI cross' },
-    { id: 'price', name: 'Price close' }
+    { id: 'price', name: 'Price BB' },
+    { id: 'rsi', name: 'RSI BB' },
+    { id: 'both', name: 'Dono saath' }
   ];
-  var BO_SCALES = [{ id: 'pre', name: 'todne se pehle' }].concat(SCALES.map(function (x) {
-    return { id: x.id, name: 'abhi · ' + x.name };
-  }));
+  // Scanner (Squeeze) wale wahi 4 paimane, aur paanchvan: todne se theek pehle.
+  var BO_SCALES = SCALES.map(function (x) {
+    return { id: x.id, name: x.name };
+  }).concat([{ id: 'pre', name: 'todne se pehle' }]);
+  var BIG_TFS = ['2D', '3D', '1W', '1M', '6M'];
   var BO_BANDS = BANDS.filter(function (x) { return x.id !== 'mid'; });
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -340,7 +342,7 @@
 
   function dayName(st, day) {
     var iso = st.days && st.days[day];
-    var base = day === 0 ? 'Aaj' : day === 1 ? 'Kal' : day + ' din pehle';
+    var base = day === 0 ? 'Aaj' : day === 1 ? 'Kal' : day === 2 ? 'Parso' : day + ' din pehle';
     if (!iso) return base;
     // "Aaj/Kal" tabhi sach hai jab feed ka sabse naya din sach much aaj ho.
     var now = new Date();
@@ -352,7 +354,7 @@
   function dayShort(st, day) {
     var full = dayName(st, day);
     var cut = full.split(' · ');
-    return (cut.length > 1 && day > 1) ? cut[1] : cut[0];
+    return (cut.length > 1 && day > 2) ? cut[1] : cut[0];
   }
 
   function hhmm(t) {
@@ -499,6 +501,9 @@
   }
 
   function boRows(st) {
+    // Width usi band ki jo step 1 mein chuna; bade TF par din nahi chalta.
+    st.bo.band = st.bo.trig;
+    if (BIG_TFS.indexOf(st.bo.tf) >= 0) st.bo.when = 'bars';
     return st.bo.tf === 'all' ? boAll(st) : boOne(st);
   }
 
@@ -511,7 +516,7 @@
         'Upar "Candle" chuno.</p>';
     }
     return '<p class="empty">Is chhanni par koi stock nahi. ' +
-      (b.trig === 'both' ? '"RSI cross" ya "Price close" akela dekho, ' : '') +
+      (b.trig === 'both' ? '"Price BB" ya "RSI BB" akela dekho, ' : '') +
       'ya samay badhao.</p>';
   }
 
@@ -590,29 +595,18 @@
         ' aria-pressed="' + on + '">' + esc(text) + '</button>';
     };
 
-    var html = '<div class="chips scroll">' +
-      chip('bo-tf', 'all', b.tf === 'all', 'Sab TF', ' go') +
-      tfs.map(function (tf) { return chip('bo-tf', tf, tf === b.tf, tf); }).join('') + '</div>';
-
-    // 1) Kab
+    var head = function (n, k, v, id) {
+      return '<div class="panel-head"><span class="k"><b class="stepn">' + n + '</b>' + k + '</span>' +
+        '<span class="v' + (id ? ' num" id="' + id : '') + '">' + v + '</span></div>';
+    };
+    var big = BIG_TFS.indexOf(b.tf) >= 0;
     var day = b.when === 'day';
-    html += '<div class="panel"><div class="panel-head"><span class="k">KAB TOOTA</span>' +
-      '<span class="v">' + esc(day ? dayName(st, b.day) + (b.span && b.day > 0 ? ' se ab tak' : '')
-        : (b.bars === 0 ? 'isi candle' : b.bars + ' candle tak')) + '</span></div>' +
-      seg('bo-when', [{ id: 'day', name: 'Din' }, { id: 'bars', name: 'Candle' }], b.when) +
-      '<div class="chips scroll inpanel">' + (day
-        ? [0, 1, 2, 3].map(function (v) { return chip('bo-day', v, b.day === v, dayShort(st, v)); }).join('') +
-          chip('bo-span', b.span ? '0' : '1', !!b.span, 'tab se ab tak', ' go')
-        : [0, 1, 2, 3, 5].map(function (v) {
-            return chip('bo-bars', v, b.bars === v, v === 0 ? 'Isi candle' : v + ' tak');
-          }).join('')) +
-      '</div></div>';
 
-    // 2) Kya aur kis taraf. Taraf ke button khud ginti dikhate hain, aur
-    // neeche ki patti batati hai bazaar us din kis taraf jhuka tha.
+    // 1) Kaun sa band: Price BB ya RSI BB. Width (step 4) isi band ki hai.
     var tot = res.up + res.dn;
-    html += '<div class="panel"><div class="panel-head"><span class="k">KYA TOOTA</span>' +
-      '<span class="v">' + (tot ? (res.up >= res.dn ? 'upar bhaari' : 'neeche bhaari') : '') + '</span></div>' +
+    var html = '<div class="panel">' +
+      head(1, 'KAUN SA BAND', esc(b.trig === 'price' ? 'HA close band ke bahar'
+        : b.trig === 'rsi' ? 'RSI apne band ke paar' : 'dono ek hi candle par')) +
       seg('bo-trig', TRIGS, b.trig) +
       seg('bo-side', [
         { id: '*', name: 'Dono taraf' },
@@ -622,17 +616,38 @@
       (tot ? '<div class="tilt"><i style="width:' + Math.round(res.up / tot * 100) + '%"></i></div>' : '') +
       '</div>';
 
-    // 3) Kitna tight
+    // 2) Timeframe
+    html += '<div class="panel">' + head(2, 'TIMEFRAME', esc(b.tf === 'all' ? 'sab ek saath' : b.tf)) +
+      '<div class="chips scroll inpanel">' +
+      tfs.map(function (tf) { return chip('bo-tf', tf, tf === b.tf, tf); }).join('') +
+      chip('bo-tf', 'all', b.tf === 'all', 'Sab TF', ' go') + '</div></div>';
+
+    // 3) Closing kab hui. 2D aur usse bade TF par ek candle hi kai din ki
+    // hai, isliye wahan din ki jagah candle ginte hain.
+    html += '<div class="panel">' +
+      head(3, 'CLOSING KAB HUI', esc(day ? dayName(st, b.day) + (b.span && b.day > 0 ? ' se ab tak' : '')
+        : (b.bars === 0 ? 'isi candle' : b.bars + ' candle tak'))) +
+      (big ? '' : seg('bo-when', [{ id: 'day', name: 'Din se' }, { id: 'bars', name: 'Candle se' }], b.when)) +
+      '<div class="chips scroll inpanel">' + (day
+        ? [0, 1, 2, 3].map(function (v) { return chip('bo-day', v, b.day === v, dayShort(st, v)); }).join('') +
+          chip('bo-span', b.span ? '0' : '1', !!b.span, 'tab se ab tak', ' go')
+        : [0, 1, 2, 3, 5].map(function (v) {
+            return chip('bo-bars', v, b.bars === v, v === 0 ? 'Isi candle' : v + ' tak');
+          }).join('')) +
+      '</div></div>';
+
+    // 4) Width: scanner wale wahi 4 paimane, aur slider se kam ya zyada.
     var top = Math.max(1, Math.min(b.top || res.max, res.max || 1));
+    var bname = b.trig === 'price' ? 'PRICE BB' : b.trig === 'rsi' ? 'RSI BB' : 'DONO BAND';
     html += '<div class="panel"><div class="panel-head">' +
-        '<label class="k" for="bo-range">SABSE TIGHT KITNE</label>' +
+        '<label class="k" for="bo-range"><b class="stepn">4</b>WIDTH · ' + bname + '</label>' +
         '<span class="v num" id="bo-val">top ' + (res.max ? top : 0) + '</span></div>' +
-      seg('bo-band', BO_BANDS, b.band) +
       (res.all ? '' : '<div class="chips scroll inpanel">' + BO_SCALES.map(function (x) {
         return chip('bo-scale', x.id, x.id === b.scale, x.name);
       }).join('') + '</div>') +
       '<input id="bo-range" type="range" data-act="bo-range" min="1"' +
         ' max="' + Math.max(1, res.max) + '" step="1" value="' + top + '">' +
+      '<div class="ends"><span>kam · sirf sabse tight</span><span>zyada</span></div>' +
       '<div class="ends"><span id="bo-note">' + esc(boNote(st, res)) + '</span></div>' +
     '</div>';
 
