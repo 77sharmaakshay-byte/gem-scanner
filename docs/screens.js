@@ -230,69 +230,82 @@
     return num(cut, 2) + (b.abs === 'prw' ? '%' : ' pts');
   }
 
+  function sqSummary(st, res) {
+    var s = st.sq;
+    var sc = SCALES.filter(function (x) { return x.id === s.scale; })[0] || SCALES[0];
+    return [bandOf(s.band).name + ' band', s.tf,
+      s.view === 'open' ? 'squeeze khula · ≤ ' + s.bars + ' candle' : sc.name].join(' · ');
+  }
+
   function viewSqueeze(st) {
     var s = st.sq;
     var res = funnelRows(st);
     var tfs = (st.univTfs && st.univTfs.length) ? st.univTfs : st.feedTfs;
-
-    var html = '<div class="chips scroll">' + tfs.map(function (tf) {
-      return '<button class="chip" type="button" data-act="sq-tf" data-v="' + esc(tf) + '"' +
-        ' aria-pressed="' + (tf === s.tf) + '">' + esc(tf) + '</button>';
-    }).join('') + '</div>';
-
-    // Funnel ko har stock ka data chahiye, sirf alert wale ka nahi. Jis TF
-    // ka scan aaj abhi tak nahi chala uska chip dikhana bekaar hai -- par
-    // bina bataye lagta hai ki wo TF app mein hai hi nahi.
-    var pending = (st.feedTfs || []).filter(function (tf) {
-      return tfs.indexOf(tf) < 0;
-    });
-    if (pending.length) {
-      html += '<div class="sub">' + esc(pending.join(' · ')) +
-        ' -- inka scan aaj abhi baaki hai, EOD ke baad yahan aa jayenge</div>';
-    }
-
-    html += '<div class="seg">' + BANDS.map(function (b) {
-      return '<button type="button" data-act="sq-band" data-v="' + b.id + '"' +
-        ' aria-pressed="' + (b.id === s.band) + '">' + esc(b.name) + '</button>';
-    }).join('') + '</div>';
-
-    // Ek hi switch saare bands ko relative se absolute par le jaata hai.
-    var sc = (s.scale === 'abs' || s.scale === 'pctl' || s.scale === 'best') ? s.scale : 'rel';
-    html += '<div class="seg small">' + SCALES.map(function (x) {
-      return '<button type="button" data-act="sq-scale" data-v="' + x.id + '"' +
-        ' aria-pressed="' + (x.id === sc) + '">' + esc(x.name) + '</button>';
-    }).join('') + '</div>';
-
+    var open = st.ui.sq !== false;
     var isOpen = s.view === 'open';
+    var seg = function (act, items, chosen) {
+      return '<div class="seg">' + items.map(function (x) {
+        return '<button type="button" data-act="' + act + '" data-v="' + x.id + '"' +
+          ' aria-pressed="' + (x.id === chosen) + '">' + esc(x.name) + '</button>';
+      }).join('') + '</div>';
+    };
+    var chip = function (act, v, on, text) {
+      return '<button class="chip" type="button" data-act="' + act + '" data-v="' + esc(v) + '"' +
+        ' aria-pressed="' + on + '">' + esc(text) + '</button>';
+    };
+
+    var html = V.ctrlBar('sq', open, sqSummary(st, res), res.rows.length) +
+      '<div class="ctrls" data-open="' + (open ? 1 : 0) + '">';
+
+    // 1) Kya dekhna hai
+    html += '<div class="panel">' + V.stepHead(1, 'KYA DEKHNA HAI',
+        isOpen ? 'squeeze se nikle' : 'band patli ho rahi') +
+      seg('sq-view', [{ id: 'tight', name: 'Tight ho raha' }, { id: 'open', name: 'Squeeze khul gaya' }], s.view) +
+      '</div>';
+
+    // 2) Kaun sa band
+    html += '<div class="panel">' + V.stepHead(2, 'KAUN SA BAND', bandOf(s.band).name) +
+      seg('sq-band', BANDS, s.band) + '</div>';
+
+    // 3) Timeframe. Jis TF ka scan aaj abhi nahi chala, uska chip nahi --
+    // par bina bataye lagta ki wo TF app mein hai hi nahi.
+    var pending = (st.feedTfs || []).filter(function (tf) { return tfs.indexOf(tf) < 0; });
+    html += '<div class="panel">' + V.stepHead(3, 'TIMEFRAME', s.tf) +
+      '<div class="chips scroll inpanel">' + tfs.map(function (tf) {
+        return chip('sq-tf', tf, tf === s.tf, tf);
+      }).join('') + '</div>' +
+      (pending.length ? '<div class="ends"><span>' + esc(pending.join(' · ')) +
+        ' -- inka scan aaj baaki hai, EOD ke baad aayenge</span></div>' : '') +
+      '</div>';
+
+    // 4) Paimana -- scanner ke wahi 4. "Khul gaya" mein kram umar se hai,
+    // paimana sirf neeche ki likhai badalta hai.
+    var sc = (s.scale === 'abs' || s.scale === 'pctl' || s.scale === 'best') ? s.scale : 'rel';
+    html += '<div class="panel">' + V.stepHead(4, 'WIDTH KAISE NAAPEIN',
+        (SCALES.filter(function (x) { return x.id === sc; })[0] || SCALES[0]).name) +
+      '<div class="chips scroll inpanel">' + SCALES.map(function (x) {
+        return chip('sq-scale', x.id, x.id === sc, x.name);
+      }).join('') + '</div></div>';
+
+    // 5) Kitne
     var top = Math.max(1, Math.min(s.top || res.max, res.max || 1));
-    html += '<div class="panel">' +
-      '<div class="panel-head">' +
-        '<label class="k" for="sq-range" id="sq-label">' +
-          (isOpen ? 'SQUEEZE KITNE CANDLE PEHLE' : 'SABSE TIGHT KITNE') +
-        '</label>' +
-        '<span class="v num" id="sq-val">' +
-          (isOpen ? '≤ ' + s.bars : 'top ' + top) +
-        '</span>' +
+    html += '<div class="panel"><div class="panel-head">' +
+        '<label class="k" for="sq-range" id="sq-label"><b class="stepn">5</b>' +
+          (isOpen ? 'SQUEEZE KITNE CANDLE PEHLE' : 'SABSE TIGHT KITNE') + '</label>' +
+        '<span class="v num" id="sq-val">' + (isOpen ? '≤ ' + s.bars : 'top ' + top) + '</span>' +
       '</div>' +
-      '<input id="sq-range" type="range" data-act="sq-range"' +
-        ' min="1"' +
-        ' max="' + (isOpen ? 20 : Math.max(1, res.max)) + '"' +
-        ' step="1"' +
+      '<input id="sq-range" type="range" data-act="sq-range" min="1"' +
+        ' max="' + (isOpen ? 20 : Math.max(1, res.max)) + '" step="1"' +
         ' value="' + (isOpen ? s.bars : top) + '">' +
-      '<div class="ends"><span>' + (isOpen ? 'abhi khula' : 'sirf sabse tight') + '</span>' +
-        '<span>' + (isOpen ? '20 candle' : 'sab ' + (res.max || 0)) + '</span></div>' +
+      '<div class="ends"><span>' + (isOpen ? 'abhi khula' : 'kam · sirf sabse tight') + '</span>' +
+        '<span>' + (isOpen ? '20 candle' : 'zyada · sab ' + (res.max || 0)) + '</span></div>' +
       '<div class="count"><b class="num" id="sq-count">' + res.rows.length + '</b>' +
         '<span id="sq-note">stock · ' + res.pool + ' mein se (' + esc(s.tf) + ')' +
         (res.cut != null ? ' · cutoff ' + cutText(s.band, res.cut, res.scale) : '') + '</span></div>' +
-    '</div>';
+    '</div></div>';
 
-    html += '<div class="seg">' +
-      '<button type="button" data-act="sq-view" data-v="tight" aria-pressed="' + (!isOpen) + '">Tight ho raha</button>' +
-      '<button type="button" data-act="sq-view" data-v="open" aria-pressed="' + isOpen + '">Squeeze khul gaya</button>' +
-    '</div>';
-
-    html += '<div class="label">RESULT · WIDTH KE HISAAB SE</div>' +
-      '<div id="sq-list">' + funnelList(st, res) + '</div><div class="spacer"></div>';
+    html += '<div class="label">' + (isOpen ? 'NATEEJA · HAAL MEIN SQUEEZE SE NIKLE' : 'NATEEJA · SABSE TIGHT PEHLE') + '</div>' +
+      '<div id="sq-list" class="group">' + funnelList(st, res) + '</div><div class="spacer"></div>';
     return html;
   }
 
@@ -602,6 +615,17 @@
       : res.max + ' stock ne band toda · ' + res.pool + ' mein se (' + st.bo.tf + ')';
   }
 
+  function boSummary(st) {
+    var b = st.bo;
+    var trig = (TRIGS.filter(function (x) { return x.id === b.trig; })[0] || TRIGS[0]).name;
+    var when = b.when === 'day' ? (b.day === -1 ? 'abhi · closing baaki' : dayShort(st, b.day) +
+        (b.span && b.day > 0 ? ' se ab tak' : ''))
+      : (b.bars === 0 ? 'isi candle' : b.bars + ' candle tak');
+    var sc = (BO_SCALES.filter(function (x) { return x.id === b.scale; })[0] || BO_SCALES[0]).name;
+    return [trig, b.tf === 'all' ? 'Sab TF' : b.tf, when, b.side === 'up' ? 'upar' : b.side === 'dn' ? 'neeche' : '',
+      b.tf === 'all' ? '' : sc].filter(Boolean).join(' · ');
+  }
+
   function viewBreakout(st) {
     var b = st.bo;
     var res = boRows(st);
@@ -623,10 +647,12 @@
     };
     var big = BIG_TFS.indexOf(b.tf) >= 0;
     var day = b.when === 'day';
+    var open = st.ui.bo !== false;
 
     // 1) Kaun sa band: Price BB ya RSI BB. Width (step 4) isi band ki hai.
     var tot = res.up + res.dn;
-    var html = '<div class="panel">' +
+    var html = V.ctrlBar('bo', open, boSummary(st), res.rows.length) +
+      '<div class="ctrls" data-open="' + (open ? 1 : 0) + '"><div class="panel">' +
       head(1, 'KAUN SA BAND', esc(b.trig === 'price' ? 'HA close band ke bahar'
         : b.trig === 'rsi' ? 'RSI apne band ke paar' : 'dono ek hi candle par')) +
       seg('bo-trig', TRIGS, b.trig) +
@@ -672,18 +698,18 @@
         ' max="' + Math.max(1, res.max) + '" step="1" value="' + top + '">' +
       '<div class="ends"><span>kam · sirf sabse tight</span><span>zyada</span></div>' +
       '<div class="ends"><span id="bo-note">' + esc(boNote(st, res)) + '</span></div>' +
-    '</div>';
+    '</div></div>';
 
     html += '<div class="label">' + (res.live ? 'ABHI BAND KE BAHAR · CLOSING BAAKI' : res.all ? 'RESULT · ZYADA TIMEFRAME PEHLE'
         : b.scale === 'pre' ? 'RESULT · TODNE SE PEHLE SABSE TIGHT' : 'RESULT · ABHI SABSE TIGHT') + '</div>' +
-      '<div id="bo-list">' + boList(st, res) + '</div><div class="spacer"></div>';
+      '<div id="bo-list" class="group">' + boList(st, res) + '</div><div class="spacer"></div>';
     return html;
   }
 
   // Stock ke panne par: is TF ke haal ke breakout.
   function evLines(st, u) {
     if (!u || !Array.isArray(u.ev) || !u.ev.length) return '';
-    return '<div class="label">HAAL KE BREAKOUT · ' + esc(u.tf) + '</div>' + u.ev.slice(0, 6).map(function (e) {
+    return '<div class="label">HAAL KE BREAKOUT · ' + esc(u.tf) + '</div><div class="group">' + u.ev.slice(0, 6).map(function (e) {
       var bits = [];
       if (e[2] & 1) bits.push(['BUY', 'RSI cross']);
       if (e[2] & 2) bits.push(['SELL', 'RSI cross']);
@@ -697,7 +723,7 @@
         '<span class="name">' + esc(what) + ' ' + (same ? sideTag(side) : '') + '</span>' +
         '<span class="meta">' + esc([whenText(st, u, e), tightText(e, 'both')].filter(Boolean).join(' · ')) + '</span>' +
         '</span></div>';
-    }).join('');
+    }).join('') + '</div>';
   }
 
   /* ---------------- Filter ---------------- */
@@ -712,53 +738,60 @@
 
   function viewFilter(st) {
     var f = st.filter;
-    var html = '<div class="label">SETUP</div><div class="chips">' +
+    var html = '<p class="lede">Home ke "Scanner ke signals" ko chhaano. Jo chuno wahi Home par ' +
+      'dikhega, aur upar ek patti batayegi ki filter laga hai.</p>';
+
+    html += '<div class="panel">' + V.stepHead(1, 'SETUP', f.setups.length ? f.setups.length + ' chune' : 'saare') +
+      '<div class="chips">' +
       '<button class="chip go" type="button" data-act="f-setup" data-v="*"' +
         ' aria-pressed="' + (!f.setups.length) + '">Saare</button>' +
       SETUPS.map(function (s) {
         var on = f.setups.indexOf(s.id) >= 0;
         return '<button class="chip" type="button" data-act="f-setup" data-v="' + esc(s.id) + '"' +
           ' aria-pressed="' + on + '">' + esc(s.name) + '</button>';
-      }).join('') + '</div>';
+      }).join('') + '</div></div>';
 
     // Sirf wahi TF dikhao jo scanner asal mein scan karta hai. 5m kabhi
     // scan nahi hota -- uska chip hamesha 0 deta tha.
     var live = st.feedTfs && st.feedTfs.length ? st.feedTfs : INTRADAY.concat(HIGHER);
     var fi = INTRADAY.filter(function (t) { return live.indexOf(t) >= 0; });
     var fh = HIGHER.filter(function (t) { return live.indexOf(t) >= 0; });
-    html += '<div class="label">TIMEFRAME</div>' +
+    html += '<div class="panel">' + V.stepHead(2, 'TIMEFRAME', f.tfs.length ? f.tfs.join(', ') : 'saare') +
       '<div class="chips"><button class="chip go" type="button" data-act="f-tf" data-v="*"' +
         ' aria-pressed="' + (!f.tfs.length) + '">Saare</button></div>' +
-      (fi.length ? '<div class="sub">Intraday</div><div class="chips">' + chipRow('f-tf', fi, f.tfs) + '</div>' : '') +
-      (fh.length ? '<div class="sub">Higher TF · EOD</div><div class="chips">' + chipRow('f-tf', fh, f.tfs) + '</div>' : '');
+      (fi.length ? '<div class="minor">Intraday</div><div class="chips">' + chipRow('f-tf', fi, f.tfs) + '</div>' : '') +
+      (fh.length ? '<div class="minor">Higher TF · EOD</div><div class="chips">' + chipRow('f-tf', fh, f.tfs) + '</div>' : '') +
+      '</div>';
 
-    html += '<div class="label">DIRECTION</div><div class="chips">' +
+    html += '<div class="panel">' + V.stepHead(3, 'TARAF', f.side || 'dono') + '<div class="chips">' +
       ['*', 'BUY', 'SELL'].map(function (v) {
-        return '<button class="chip' + (v === '*' ? ' go' : '') + '" type="button" data-act="f-side" data-v="' + v + '"' +
+        return '<button class="chip' + (v === '*' ? ' go' : v === 'BUY' ? ' act' : ' dn') + '" type="button" data-act="f-side" data-v="' + v + '"' +
           ' aria-pressed="' + (f.side === v || (v === '*' && !f.side)) + '">' +
           (v === '*' ? 'Dono' : v) + '</button>';
-      }).join('') + '</div>';
+      }).join('') + '</div></div>';
 
     // Absolute chhanni: sirf wahi alerts jinke stock ki RSI band itni
     // patli hai. Ye percentage se bilkul alag kaat deta hai.
-    html += '<div class="label">BAND KI CHAUDAI · RSI</div><div class="chips">' +
+    html += '<div class="panel">' + V.stepHead(4, 'RSI BAND KI CHAUDAI', f.maxWidth ? '≤ ' + f.maxWidth + ' pts' : 'koi bhi') +
+      '<div class="chips">' +
       [[0, 'Koi bhi'], [25, '≤ 25 pts'], [20, '≤ 20 pts'], [15, '≤ 15 pts'], [12, '≤ 12 pts']]
         .map(function (p) {
           return '<button class="chip' + (p[0] === 0 ? ' go' : '') + '" type="button"' +
             ' data-act="f-width" data-v="' + p[0] + '"' +
             ' aria-pressed="' + ((f.maxWidth || 0) === p[0]) + '">' + esc(p[1]) + '</button>';
-        }).join('') + '</div>';
+        }).join('') + '</div></div>';
 
-    html += '<div class="label">SQUEEZE KE BAAD CROSS</div><div class="chips">' +
+    html += '<div class="panel">' + V.stepHead(5, 'SQUEEZE KE BAAD CROSS',
+        f.maxBars === 999 ? 'koi bhi' : f.maxBars === 0 ? 'usi candle' : f.maxBars + ' tak') + '<div class="chips">' +
       [0, 2, 4, 999].map(function (v) {
         var name = v === 0 ? 'Usi candle' : (v === 999 ? 'Koi bhi' : v + ' tak');
-        return '<button class="chip" type="button" data-act="f-bars" data-v="' + v + '"' +
+        return '<button class="chip' + (v === 999 ? ' go' : '') + '" type="button" data-act="f-bars" data-v="' + v + '"' +
           ' aria-pressed="' + (f.maxBars === v) + '">' + name + '</button>';
-      }).join('') + '</div>';
+      }).join('') + '</div></div>';
 
-    html += '<div class="btnrow">' +
+    html += '<div class="applybar">' +
       '<button class="btn ghost" type="button" data-act="f-reset">Reset</button>' +
-      '<a class="btn wide" href="#/feed">' + st.alerts.length + ' alerts dikhao</a>' +
+      '<a class="btn wide" href="#/feed">' + st.alerts.length + ' signal dikhao</a>' +
     '</div><div class="spacer"></div>';
     return html;
   }

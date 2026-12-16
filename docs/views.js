@@ -136,6 +136,23 @@
     return '';
   }
 
+  // Panel ka sir: gol number, naam, aur daayen chuna hua.
+  function stepHead(n, k, v, id) {
+    return '<div class="panel-head"><span class="k"><b class="stepn">' + n + '</b>' + esc(k) + '</span>' +
+      '<span class="v' + (id ? ' num" id="' + id : '') + '">' + esc(v) + '</span></div>';
+  }
+
+  // Squeeze/Breakout ke control ek patti mein simat jaate hain -- chunne ke
+  // baad nateeja pehli screen par dikhe. Patti upar chipki rehti hai, to
+  // neeche list padhte waqt bhi pata rehta hai kya chuna hai.
+  function ctrlBar(key, open, summary, n, unit) {
+    return '<div class="ctrlbar"><button type="button" data-act="ctrl" data-v="' + key + '"' +
+      ' aria-expanded="' + open + '">' +
+      '<span class="cb-s">' + esc(summary) + '</span>' +
+      '<span class="cb-n"><b class="num" id="ctl-n">' + n + '</b> ' + esc(unit || 'stock') + '</span>' +
+      '<span class="cb-x">' + (open ? 'Band karo' : 'Badlo') + '</span></button></div>';
+  }
+
   /* ---------------- Feed ---------------- */
 
   function heroCard(a, u) {
@@ -248,7 +265,8 @@
     var U = st.uidx || {};
     var uOf = function (a) { return U[a.sym + '|' + a.tf]; };
     var html = V.homeTop(st) +
-      '<div class="rowhead"><h2>Scanner ke signals</h2>' +
+      '<div class="rowhead big"><div><h2>Scanner ke signals</h2>' +
+      '<p>Jo Discord par jaate hain -- har channel ki apni patti</p></div>' +
       '<a class="n" href="#/filter">Filter ›</a></div>' +
       filterBar(st) + heroCard(sorted[0], uOf(sorted[0]));
     var heroKey = sorted[0].setup + '|' + sorted[0].tf + '|' + sorted[0].sym;
@@ -265,7 +283,8 @@
       var mine = rest.filter(function (a) { return a.setup === s.id; });
       if (!mine.length) return;
       html += '<div class="rowhead">' +
-        '<h2>' + esc(s.name) + '</h2><span class="n">' + mine.length + '</span></div>' +
+        '<div><h2>' + esc(s.name) + '</h2><p>' + esc(s.desc) + '</p></div>' +
+        '<a class="n" href="#/feed?setup=' + esc(s.id) + '">' + mine.length + ' ›</a></div>' +
         '<div class="rail">' + mine.map(function (a) { return smallCard(a, uOf(a)); }).join('') + '</div>';
     });
 
@@ -291,7 +310,9 @@
 
   function viewChannels(st) {
     var all = st.allAlerts;
-    var html = '<a class="row" href="#/feed?setup=*">' +
+    var html = '<p class="lede">Har setup ek channel hai -- wahi jo Discord par jaata hai. ' +
+      'Kisi par dabao to Home par sirf usi ke signal.</p>' +
+      '<div class="group"><a class="row" href="#/feed?setup=*">' +
       '<span class="badge-sq">ALL</span>' +
       '<span class="grow"><span class="name">Saare signals</span>' +
       '<span class="meta">Har setup, har timeframe -- ek jagah</span></span>' +
@@ -299,7 +320,7 @@
       '<a class="row" href="#/filter"><span class="badge-sq plain">' + FILTER_SVG + '</span>' +
       '<span class="grow"><span class="name">Filter lagao</span>' +
       '<span class="meta">Setup, timeframe, taraf aur band ki chaudai se chhaano</span></span>' +
-      '<span class="pill quiet">›</span></a>';
+      '<span class="pill quiet">›</span></a></div>';
 
     var groups = [
       { title: 'BAND TODNA', ids: ['RSI_BB_Cross_Setup'], cls: 'eod' },
@@ -311,7 +332,7 @@
     ];
 
     groups.forEach(function (g) {
-      html += '<div class="label">' + esc(g.title) + '</div>';
+      html += '<div class="label">' + esc(g.title) + '</div><div class="group">';
       g.ids.forEach(function (id) {
         var s = SETUPS.filter(function (x) { return x.id === id; })[0];
         var mine = all.filter(function (a) { return a.setup === id; });
@@ -328,6 +349,7 @@
         var avg = ws.length ? ws.reduce(function (x, y) { return x + y; }, 0) / ws.length : null;
         html += channelRow(s, mine.length, tfs, g.cls, avg);
       });
+      html += '</div>';
     });
 
     return html + '<div class="spacer"></div>';
@@ -352,6 +374,8 @@
     sideTag: sideTag,
     bandOf: bandOf,
     widthText: widthText,
+    stepHead: stepHead,
+    ctrlBar: ctrlBar,
     feed: viewFeed,
     channels: viewChannels
   };

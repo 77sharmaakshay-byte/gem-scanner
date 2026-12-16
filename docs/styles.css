@@ -2,10 +2,10 @@
    Rang ka niyam: hara = upar/buy, laal = neeche/sell, peela = intezaar,
    neela = chuna hua / app ka apna. Inke alawa koi rang matlab nahi rakhta. */
 :root {
-  --bg: #06080B;
-  --bar: #0B0E13;
-  --card: #10141B;
-  --card2: #171C25;
+  --bg: #05070A;
+  --bar: #0A0D12;
+  --card: #0F131A;
+  --card2: #161B24;
   --line: rgba(255, 255, 255, .07);
   --line2: rgba(255, 255, 255, .12);
   --text: #F4F6FA;
@@ -596,3 +596,149 @@ label.field input {
 .panel .ends + .ends { margin-top: 4px; }
 .panel .chip.wait { color: var(--wait); border-color: rgba(246, 185, 74, .35); }
 .panel .chip.wait[aria-pressed="true"] { background: var(--wait); color: #06080B; }
+
+/* ================= v32: poora redesign =================
+   Ek hi bhasha har screen par: upar din/bazaar, numbered panel jisme
+   chunav, simatne wali patti, aur nateeje ek gol kone wale group mein. */
+
+.rowhead { align-items: flex-end; }
+.rowhead > div { min-width: 0; }
+.rowhead h2 { font-size: 16px; letter-spacing: -0.3px; }
+.rowhead p { margin: 3px 0 0; font-size: 11px; color: var(--mute); line-height: 1.4; }
+.rowhead.big { padding-top: 30px; }
+.rowhead.big h2 { font-size: 20px; letter-spacing: -0.5px; }
+.rowhead a.n { flex: 0 0 auto; padding: 4px 0 2px; }
+.label { padding: 24px 20px 0; }
+.lede { margin: 14px 16px 0; font-size: 12px; color: var(--mute); line-height: 1.55; }
+
+/* ---------- Home: din, bazaar, tile ---------- */
+.dayline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 18px 0; }
+.dl-day { font-size: 22px; font-weight: 700; letter-spacing: -0.6px; }
+.dl-mkt {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 11px; font-weight: 600; color: var(--mute);
+  padding: 6px 10px; border-radius: 14px; background: var(--card); border: 1px solid var(--line);
+}
+.dl-mkt i { width: 7px; height: 7px; border-radius: 4px; background: var(--mute2); }
+.dl-mkt.on { color: var(--buy); }
+.dl-mkt.on i { background: var(--buy); box-shadow: 0 0 0 3px var(--buy-bg); animation: blink 1.6s ease-in-out infinite; }
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px 16px 0; }
+.tile {
+  position: relative; overflow: hidden;
+  display: flex; flex-direction: column;
+  min-height: 98px; padding: 13px 14px;
+  border-radius: 18px;
+  background: var(--card); border: 1px solid var(--line);
+}
+.tile::after {
+  content: ''; position: absolute; right: -24px; top: -24px;
+  width: 76px; height: 76px; border-radius: 50%;
+  background: currentColor; opacity: .09;
+}
+.tile-n { font-size: 30px; font-weight: 700; letter-spacing: -1px; line-height: 1; }
+.tile-k { margin-top: 9px; font-size: 13px; font-weight: 700; color: var(--text); }
+.tile-s { margin-top: 3px; font-size: 10px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.act { color: var(--buy); border-color: rgba(43, 214, 143, .22); background: linear-gradient(150deg, rgba(43, 214, 143, .12), transparent 70%), var(--card); }
+.tile.wait { color: var(--wait); border-color: rgba(246, 185, 74, .22); background: linear-gradient(150deg, rgba(246, 185, 74, .1), transparent 70%), var(--card); }
+.tile.live { color: var(--wait); border: 1px dashed rgba(246, 185, 74, .45); }
+.tile.sqz, .tile.sig { color: var(--accent); }
+.tile.sig { border-color: rgba(110, 155, 255, .2); background: linear-gradient(150deg, rgba(110, 155, 255, .1), transparent 70%), var(--card); }
+.tile:active { transform: scale(.97); }
+.tile { transition: transform .13s cubic-bezier(.2, .7, .3, 1); }
+
+.card { width: 152px; border-radius: 18px; padding: 13px; }
+.card.live { border-style: dashed; }
+.card-sym { font-size: 15px; }
+
+/* ---------- list ek gol kone ke group mein ---------- */
+.group {
+  margin: 10px 16px 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.group .row { padding: 12px 14px; }
+.group .row:last-child { border-bottom: none; }
+.group .row:active, .group .row[aria-pressed="true"] { background: var(--card2); }
+.group .empty { padding: 28px 18px; }
+.row .name { font-size: 15px; }
+.row .meta { font-size: 11.5px; }
+.tfpill {
+  display: inline-block; margin-top: 4px;
+  font-size: 10px; font-weight: 700; color: var(--text2);
+  padding: 2px 7px; border-radius: 6px; background: var(--card2);
+}
+.group .tfpill { background: rgba(255, 255, 255, .06); }
+
+/* ---------- panel: numbered chunav ---------- */
+.panel { border-radius: 18px; padding: 14px 14px 13px; }
+.panel + .panel { margin-top: 10px; }
+.panel-head .k { display: inline-flex; align-items: center; }
+.panel .minor { margin-top: 12px; font-size: 10px; font-weight: 600; color: var(--mute2); }
+.panel .minor + .chips { padding-top: 7px; }
+.panel .btnrow, .panel .note, .panel label.field { padding-left: 0; padding-right: 0; }
+.panel .note:first-of-type { padding-top: 10px; }
+.panel .btnrow:first-of-type { padding-top: 12px; }
+.panel label.field { padding-top: 12px; }
+.panel .ends { margin-top: 8px; }
+.chip.dn[aria-pressed="true"] { background: var(--sell); border-color: var(--sell); color: #06080B; }
+.panel .chip.act[aria-pressed="true"] { background: var(--buy); }
+.panel .chip.dn[aria-pressed="true"] { background: var(--sell); }
+
+/* ---------- simatne wali patti ---------- */
+.ctrlbar {
+  position: sticky; z-index: 6;
+  top: calc(var(--top) + env(safe-area-inset-top));
+  padding: 10px 16px 8px;
+  background: linear-gradient(var(--bg) 70%, rgba(5, 7, 10, 0));
+}
+.ctrlbar button {
+  width: 100%; min-height: 48px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 8px 7px 14px;
+  border-radius: 15px; border: 1px solid rgba(110, 155, 255, .28);
+  background: var(--accent-bg); color: var(--text);
+  font-family: inherit; text-align: left; cursor: pointer;
+}
+.cb-s { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 600; line-height: 1.35;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cb-n { flex: 0 0 auto; font-size: 10px; color: var(--mute); white-space: nowrap; }
+.cb-n b { font-size: 15px; color: var(--text); }
+.cb-x {
+  flex: 0 0 auto; font-size: 11px; font-weight: 700;
+  padding: 7px 11px; border-radius: 11px;
+  background: var(--accent); color: #06080B;
+}
+.ctrlbar button[aria-expanded="true"] .cb-x { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px rgba(110, 155, 255, .4); }
+.ctrls[data-open="0"] { display: none; }
+.ctrls > .panel:first-child { margin-top: 4px; }
+
+/* ---------- Filter ka neeche chipka button ---------- */
+.applybar {
+  position: sticky; z-index: 6;
+  bottom: calc(var(--tabs) + 20px + env(safe-area-inset-bottom));
+  display: flex; gap: 10px;
+  margin: 14px 16px 0; padding: 10px;
+  border-radius: 20px;
+  background: rgba(15, 19, 26, .92);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  border: 1px solid var(--line2);
+}
+
+/* ---------- stock ka panna: chalti 1D candle ---------- */
+.state + .state { margin-top: 8px; }
+.state.live { background: transparent; border: 1px dashed rgba(246, 185, 74, .5); }
+.state.live b { background: transparent; color: var(--wait); box-shadow: inset 0 0 0 1px var(--wait); }
+.shead { padding-top: 18px; }
+.shead .sym { font-size: 30px; }
+.kv > div { border-radius: 14px; }
+
+/* Channels par group ke andar ke row */
+.group .badge-sq { width: 40px; height: 40px; border-radius: 12px; }
+.panel.notes { margin-top: 10px; }
+.panel.notes p { margin: 0; padding: 7px 0 7px 14px; position: relative; font-size: 12.5px; line-height: 1.5; color: var(--mute); border-bottom: 1px solid var(--line); }
+.panel.notes p:last-child { border-bottom: none; }
+.panel.notes p::before { content: ''; position: absolute; left: 0; top: 14px; width: 5px; height: 5px; border-radius: 3px; background: var(--accent); }
+.panel.notes b { color: var(--text); font-weight: 600; }

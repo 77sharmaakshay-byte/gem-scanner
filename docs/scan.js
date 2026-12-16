@@ -90,7 +90,7 @@
   function viewSettings() {
     var tok = token();
     var feed = st.feed || {};
-    var html = '<div class="label">ON-DEMAND SCAN</div>' +
+    var html = '<div class="panel">' + V.stepHead(1, 'SCAN ABHI CHALAO', tok ? 'token laga hai' : 'token nahi') +
       '<div class="btnrow">' +
       '<button class="btn wide" type="button" data-act="scan-now">Scan abhi chalao</button>' +
       '</div>' +
@@ -103,9 +103,10 @@
     }
 
     html += '<div class="note">Scan GitHub Actions par chalta hai, phone par nahi. ' +
-      'Poora scan ~20 minute leta hai, phir feed apne aap update ho jaati hai.</div>';
+      'Poora scan ~20 minute leta hai, phir feed apne aap update ho jaati hai.</div></div>';
 
-    html += '<label class="field"><span>GITHUB TOKEN</span>' +
+    html += '<div class="panel">' + V.stepHead(2, 'GITHUB TOKEN', tok ? 'saved' : '') +
+      '<label class="field"><span>NAYA TOKEN DAALO</span>' +
       '<input id="tok" type="password" autocomplete="off" spellcheck="false"' +
       ' placeholder="' + (tok ? 'saved hai -- badalna ho to naya daalo' : 'github_pat_…') + '"></label>' +
       '<div class="btnrow">' +
@@ -121,10 +122,10 @@
 
     html += '<div class="note">Token nahi dena? <a href="' + ACTIONS_URL +
       '" target="_blank" rel="noopener">GitHub Actions par khud "Run workflow"</a> ' +
-      'dabane se bhi wahi scan chalta hai.</div>';
+      'dabane se bhi wahi scan chalta hai.</div></div>';
 
     var mode = tvMode ? tvMode() : 'app';
-    html += '<div class="label">TRADINGVIEW KAISE KHOLE</div><div class="chips">' +
+    html += '<div class="panel">' + V.stepHead(3, 'TRADINGVIEW KAISE KHOLE', '') + '<div class="chips">' +
       [['app', 'App (koshish karo)'], ['shortcut', 'Apple Shortcut'], ['web', 'Website']]
         .map(function (p) {
           return '<button class="chip" type="button" data-act="tv-mode" data-v="' + p[0] + '"' +
@@ -140,14 +141,14 @@
       '<b>Apple Shortcut</b>: Shortcuts app mein ek shortcut banao jiska naam ' +
       '<b>TradingView Chart</b> ho, usme "Open App → TradingView" daalo. ' +
       'Ye hamesha chalta hai.<br>' +
-      '<b>Website</b>: seedha browser mein chart.</div>';
+      '<b>Website</b>: seedha browser mein chart.</div></div>';
 
-    html += '<div class="label">FEED</div>' +
+    html += '<div class="panel">' + V.stepHead(4, 'FEED', '') +
       '<div class="note">Aakhri scan: <b>' + V.esc(feed.scanned || '--') + '</b><br>' +
       'Alerts: <b>' + (st.allAlerts.length) + '</b> · Universe rows: <b>' + st.universe.length + '</b><br>' +
       'Timeframes: <b>' + V.esc(st.feedTfs.join(', ') || '--') + '</b></div>' +
       '<div class="btnrow"><button class="btn ghost wide" type="button" data-act="reload">' +
-      'Feed dobara load karo</button></div>';
+      'Feed dobara load karo</button></div></div>';
 
     return html + '<div class="spacer"></div>';
   }

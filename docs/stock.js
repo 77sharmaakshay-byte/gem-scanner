@@ -117,35 +117,98 @@
     '</a>';
   }
 
+  // Chalti 1D candle par kya toota: k bits ka matlab wahi jo r.ev mein.
+  function liveKind(k) {
+    var up = k & 5, dn = k & 10;
+    var side = up ? 'up' : 'dn';
+    var rsi = side === 'up' ? (k & 1) : (k & 2), ha = side === 'up' ? (k & 4) : (k & 8);
+    var what = rsi && ha ? 'HA close + RSI' : ha ? 'HA close' : 'RSI';
+    return { side: side, what: what + (side === 'up' ? ' upper band ke upar' : ' lower band ke neeche') };
+  }
+
+  function liveRows(st) {
+    if (!st.live) return [];
+    var out = [];
+    Object.keys(st.live.map).forEach(function (sym) {
+      var lv = st.live.map[sym];
+      if (lv.k) out.push({ sym: sym, lv: lv, kind: liveKind(lv.k) });
+    });
+    return out;
+  }
+
+  function liveCard(x, at) {
+    return '<a class="card ' + x.kind.side + ' live" href="#/stock/' + esc(x.sym) + '/1D">' +
+      '<div class="card-top"><span class="tag">1D</span><span class="tag wait">CLOSING BAAKI</span></div>' +
+      '<div class="card-sym">' + esc(x.sym) + '</div>' +
+      '<div class="card-price num">' + num(x.lv.close) + '</div>' +
+      '<div class="card-note lead">' + esc(x.kind.what) + '</div>' +
+      '<div class="card-note">' + esc(at) + ' tak · pakka nahi</div>' +
+    '</a>';
+  }
+
+  function tile(href, n, k, sub, cls) {
+    return '<a class="tile ' + cls + '" href="' + href + '">' +
+      '<span class="tile-n num">' + n + '</span>' +
+      '<span class="tile-k">' + esc(k) + '</span>' +
+      '<span class="tile-s">' + esc(sub) + '</span></a>';
+  }
+
   function homeTop(st) {
-    var html = '<a class="searchbox" href="#/search">' + SEARCH_SVG +
-      '<span>Stock khojo -- LT, RELIANCE…</span></a>';
     var day0 = (st.days || [])[0];
-    if (!day0) return html;
+    var live = day0 === todayIso();
+    var open = global.Shell && Shell.marketHours();
+    var html = '<div class="dayline"><span class="dl-day">' +
+        (day0 ? (live ? 'Aaj · ' : 'Aakhri din · ') + shortDate(day0) : 'Scan by Akshay') + '</span>' +
+      '<span class="dl-mkt' + (open ? ' on' : '') + '"><i></i>' + (open ? 'Bazaar khula' : 'Bazaar band') + '</span></div>';
 
     var act = [], wait = [];
-    st.universe.forEach(function (r) {
-      var o = sbOf(st, r);
-      if (!o || o.big) return;
-      if (o.active && o.aiso === day0) act.push({ r: r, o: o });
-      else if (!o.active && o.iso === day0) wait.push({ r: r, o: o });
-    });
+    if (day0) {
+      st.universe.forEach(function (r) {
+        var o = sbOf(st, r);
+        if (!o || o.big) return;
+        if (o.active && o.aiso === day0) act.push({ r: r, o: o });
+        else if (!o.active && o.iso === day0) wait.push({ r: r, o: o });
+      });
+    }
+    var lives = liveRows(st);
+    var real = st.allAlerts.filter(function (a) { return V.APP_SETUPS.indexOf(a.setup) < 0; });
+    var dayTxt = live ? 'aaj' : (day0 ? shortDate(day0) : '');
+
+    html += '<div class="tiles">' +
+      tile('#/search?state=actday&tf=all', act.length, 'ACTIVE hue', dayTxt + ' high/low toota', 'act') +
+      tile('#/search?state=wait&when=aaj&tf=all', wait.length, 'Intezaar', dayTxt + ' band ke bahar close', 'wait') +
+      (st.live
+        ? tile('#/search?tf=1D&when=live', lives.length, 'Closing baaki', '1D · ' + st.live.at + ' tak', 'live')
+        : tile('#/squeeze', st.universe.filter(function (r) { return r.tf === '1D' && (r.rsq || r.psq); }).length,
+            'Squeeze mein', '1D · abhi tight', 'sqz')) +
+      tile('#/channels', real.length, 'Scanner signals', 'saare channel', 'sig') +
+    '</div>';
+
+    html += '<a class="searchbox" href="#/search">' + SEARCH_SVG +
+      '<span>Stock khojo -- LT, RELIANCE…</span></a>';
+
     var order = function (x, y) {
       return (tfRank(y.r.tf) - tfRank(x.r.tf)) ||
         ((x.o.active ? x.o.ab : x.o.b) - (y.o.active ? y.o.ab : y.o.b));
     };
-    var live = day0 === todayIso();
-    var dayTxt = live ? 'aaj' : shortDate(day0);
-    var rail = function (title, items, state) {
+    var rail = function (title, sub, items, href) {
       if (!items.length) return '';
-      return '<div class="rowhead"><h2>' + esc(title) + '</h2>' +
-        '<a class="n" href="#/search?state=' + state + '">sab ' + items.length + ' ›</a></div>' +
+      return '<div class="rowhead"><div><h2>' + esc(title) + '</h2><p>' + esc(sub) + '</p></div>' +
+        '<a class="n" href="' + href + '">sab ' + items.length + ' ›</a></div>' +
         '<div class="rail">' + items.sort(order).slice(0, 18).map(function (x) {
           return sbCard(x.r, x.o);
         }).join('') + '</div>';
     };
-    html += rail('ACTIVE · ' + dayTxt + ' high/low toota', act, 'act');
-    html += rail('Squeeze se nikle · ' + dayTxt + ' · intezaar', wait, 'wait');
+    if (lives.length) {
+      html += '<div class="rowhead"><div><h2>1D · closing baaki</h2>' +
+        '<p>Aaj ki candle abhi band ke bahar -- 3:30 tak badal sakta hai</p></div>' +
+        '<a class="n" href="#/search?tf=1D&when=live">sab ' + lives.length + ' ›</a></div>' +
+        '<div class="rail">' + lives.slice(0, 18).map(function (x) { return liveCard(x, st.live.at); }).join('') + '</div>';
+    }
+    html += rail('ACTIVE · ' + dayTxt, 'Squeeze ke baad nikle, aur candle ka high/low bhi toot gaya',
+      act, '#/search?state=actday&tf=all');
+    html += rail('Intezaar · ' + dayTxt, 'Band ke bahar close hua, high/low tootna baaki',
+      wait, '#/search?state=wait&when=aaj&tf=all');
     return html;
   }
 
@@ -155,21 +218,35 @@
 
   /* ---------------- Khojo ---------------- */
 
+  // 'all' = 15m se 1D tak saare. 2D/1W jaise frame par "aaj/kal" ka matlab
+  // candle hai, din nahi -- unhe milane se ginti galat lagti, isliye alag.
   function searchRows(st) {
     var x = st.sx;
     var q = (x.q || '').trim().toUpperCase();
-    var pool = st.universe.filter(function (r) { return r.tf === x.tf; });
-    var items = pool.map(function (r) { return { r: r, o: sbOf(st, r) }; });
-    var counts = { all: items.length, aaj: 0, kal: 0, date: 0, act: 0, wait: 0 };
+    var all = x.tf === 'all';
+    var liveOn = x.tf === '1D' && !!st.live;
+    var when = (x.when === 'live' && !liveOn) ? '*' : x.when;
+    var pool = st.universe.filter(function (r) {
+      return all ? BIG.indexOf(r.tf) < 0 : r.tf === x.tf;
+    });
+    var items = pool.map(function (r) {
+      var lv = liveOn && st.live.map[r.sym];
+      return { r: r, o: sbOf(st, r), lv: lv && lv.k ? lv : null };
+    });
+    var counts = { all: items.length, aaj: 0, kal: 0, date: 0, act: 0, wait: 0, actday: 0, live: 0 };
     items.forEach(function (it) {
+      if (it.lv) counts.live++;
       if (!it.o) return;
       counts[it.o.rel]++;
       counts[it.o.active ? 'act' : 'wait']++;
+      if (it.o.active && it.o.arel === 'aaj') counts.actday++;
     });
     items = items.filter(function (it) {
       if (q && it.r.sym.toUpperCase().indexOf(q) < 0) return false;
-      if (x.when !== '*' && (!it.o || it.o.rel !== x.when)) return false;
+      if (when === 'live') { if (!it.lv) return false; }
+      else if (when !== '*' && (!it.o || it.o.rel !== when)) return false;
       if (x.state === 'act' && !(it.o && it.o.active)) return false;
+      if (x.state === 'actday' && !(it.o && it.o.active && it.o.arel === 'aaj')) return false;
       if (x.state === 'wait' && !(it.o && !it.o.active)) return false;
       return true;
     });
@@ -179,14 +256,15 @@
         var pb = b.r.sym.toUpperCase().indexOf(q) === 0 ? 0 : 1;
         if (pa !== pb) return pa - pb;
         if (a.r.sym.length !== b.r.sym.length && pa === 0) return a.r.sym.length - b.r.sym.length;
-      } else if (!!a.o !== !!b.o) {
-        return a.o ? -1 : 1;
-      } else if (a.o && a.o.b !== b.o.b) {
-        return a.o.b - b.o.b;
+        if (a.r.sym !== b.r.sym) return a.r.sym < b.r.sym ? -1 : 1;
+        return tfRank(b.r.tf) - tfRank(a.r.tf);
       }
+      if (!!a.o !== !!b.o) return a.o ? -1 : 1;
+      if (all && a.r.tf !== b.r.tf) return tfRank(b.r.tf) - tfRank(a.r.tf);
+      if (a.o && a.o.b !== b.o.b) return a.o.b - b.o.b;
       return a.r.sym < b.r.sym ? -1 : 1;
     });
-    return { rows: items, counts: counts, pool: pool.length };
+    return { rows: items, counts: counts, pool: pool.length, liveOn: liveOn, when: when };
   }
 
   function searchList(st, res) {
@@ -195,13 +273,17 @@
     if (!res.pool) return '<p class="empty">' + esc(x.tf) + ' ka data abhi feed mein nahi hai.</p>';
     if (!res.rows.length) {
       return '<p class="empty">' + (x.q ? '"' + esc(x.q.toUpperCase()) + '" naam ka koi stock ' : 'Koi stock ') +
-        (x.when !== '*' || x.state !== '*' ? 'is chhanni par nahi. Upar "Sab" chuno.' : 'nahi mila.') + '</p>';
+        (res.when !== '*' || x.state !== '*' ? 'is chhanni par nahi. Upar "Sab" chuno.' : 'nahi mila.') + '</p>';
     }
-    var ready = tfReady(st, x.tf);
+    var ready = x.tf === 'all' || tfReady(st, x.tf);
     return res.rows.slice(0, 120).map(function (it) {
-      var r = it.r, o = it.o;
+      var r = it.r, o = it.o, lv = it.lv;
       var meta, sub = '', cls = '';
-      if (o) {
+      if (lv && res.when === 'live') {
+        meta = 'Aaj ki candle abhi ' + liveKind(lv.k).what;
+        sub = 'closing baaki · ' + st.live.at + ' tak · abhi ' + num(lv.close);
+        cls = ' hold';
+      } else if (o) {
         meta = headline(o) + ' · ' + bandTxt(o) + (o.t && !o.big ? ' · ' + hhmm(o.t) : '');
         if (o.active) { sub = lvlName(o) + ' ' + num(o.lvl) + ' toota · ' + whenTxt(o, true); cls = ' ok ' + o.side; }
         else { sub = lvlName(o) + ' ' + num(o.lvl) + ' toote to active'; cls = ' hold'; }
@@ -212,19 +294,20 @@
       }
       return '<a class="row" href="#/stock/' + esc(r.sym) + '/' + esc(r.tf) + '">' +
         '<span class="grow">' +
-          '<span class="name">' + esc(r.sym) + (o ? ' ' + sbSide(o) : '') + ' ' + activeTag(r) + '</span>' +
+          '<span class="name">' + esc(r.sym) + (o ? ' ' + sbSide(o) : '') + ' ' + activeTag(r) +
+            (lv ? ' <span class="tag wait">CLOSING BAAKI</span>' : '') + '</span>' +
           '<span class="meta">' + esc(meta) + '</span>' +
           (sub ? '<span class="meta' + cls + '">' + esc(sub) + '</span>' : '') +
         '</span>' +
-        '<span class="right"><span class="big num">' + num(r.close) + '</span>' +
-        '<span class="small">' + esc(r.tf) + '</span></span>' +
+        '<span class="right"><span class="big num">' + num(lv && res.when === 'live' ? lv.close : r.close) + '</span>' +
+        '<span class="tfpill">' + esc(r.tf) + '</span></span>' +
       '</a>';
     }).join('');
   }
 
   function searchNote(st, res) {
     var n = res.rows.length;
-    return n + ' stock · ' + st.sx.tf + (n > 120 ? ' · pehle 120 dikh rahe hain' : '');
+    return n + ' nateeje · ' + (st.sx.tf === 'all' ? '15m se 1D tak' : st.sx.tf) + (n > 120 ? ' · pehle 120 dikh rahe hain' : '');
   }
 
   function viewSearch(st) {
@@ -233,6 +316,7 @@
     var c = res.counts;
     var tfs = (st.univTfs && st.univTfs.length) ? st.univTfs : st.feedTfs;
     var big = BIG.indexOf(x.tf) >= 0;
+    var when = res.when;
     var chip = function (act, v, on, text, n, cls) {
       return '<button class="chip' + (cls || '') + '" type="button" data-act="' + act + '" data-v="' + v + '"' +
         ' aria-pressed="' + on + '">' + esc(text) +
@@ -245,25 +329,29 @@
         ' autocapitalize="characters" spellcheck="false" enterkeyhint="search">' +
       '<button type="button" data-act="q-clear" aria-label="Saaf karo">&times;</button></div>';
 
-    html += '<div class="chips scroll">' + tfs.map(function (tf) {
-      return chip('sx-tf', tf, tf === x.tf, tf);
-    }).join('') + '</div>';
+    html += '<div class="panel">' + V.stepHead(1, 'TIMEFRAME', x.tf === 'all' ? '15m se 1D tak' : x.tf) +
+      '<div class="chips scroll inpanel">' +
+      chip('sx-tf', 'all', x.tf === 'all', 'Sab TF', null, ' go') +
+      tfs.map(function (tf) { return chip('sx-tf', tf, tf === x.tf, tf); }).join('') + '</div></div>';
 
-    html += '<div class="panel"><div class="panel-head">' +
-        '<span class="k">SQUEEZE KE BAAD BAND KE BAHAR CLOSE</span></div>' +
+    html += '<div class="panel">' + V.stepHead(2, 'BAND KE BAHAR CLOSE KAB', '') +
       '<div class="chips scroll inpanel">' +
-        chip('sx-when', '*', x.when === '*', 'Sab', c.all, ' go') +
-        chip('sx-when', 'aaj', x.when === 'aaj', big ? 'Isi candle' : 'Aaj hua', c.aaj) +
-        chip('sx-when', 'kal', x.when === 'kal', big ? 'Pichhli candle' : 'Kal hua', c.kal) +
-        chip('sx-when', 'date', x.when === 'date', 'Usse pehle', c.date) +
-      '</div>' +
+        chip('sx-when', '*', when === '*', 'Sab', c.all, ' go') +
+        (res.liveOn ? chip('sx-when', 'live', when === 'live', 'Abhi · closing baaki', c.live, ' wait') : '') +
+        chip('sx-when', 'aaj', when === 'aaj', big ? 'Isi candle' : 'Aaj hua', c.aaj) +
+        chip('sx-when', 'kal', when === 'kal', big ? 'Pichhli candle' : 'Kal hua', c.kal) +
+        chip('sx-when', 'date', when === 'date', 'Usse pehle', c.date) +
+      '</div></div>';
+
+    html += '<div class="panel">' + V.stepHead(3, 'HAAL', '') +
       '<div class="chips scroll inpanel">' +
-        chip('sx-state', '*', x.state === '*', 'Koi bhi haal', null, ' go') +
+        chip('sx-state', '*', x.state === '*', 'Koi bhi', null, ' go') +
+        chip('sx-state', 'actday', x.state === 'actday', big ? 'Isi candle ACTIVE' : 'Aaj ACTIVE hue', c.actday, ' act') +
         chip('sx-state', 'act', x.state === 'act', 'ACTIVE', c.act, ' act') +
         chip('sx-state', 'wait', x.state === 'wait', 'Intezaar', c.wait, ' wait') +
       '</div></div>';
 
-    var plain = !x.q && x.when === '*' && x.state === '*';
+    var plain = !x.q && when === '*' && x.state === '*';
     if (plain && x.recent && x.recent.length) {
       html += '<div class="label">HAAL MEIN DEKHE</div><div class="chips">' + x.recent.map(function (s) {
         return '<a class="chip" href="#/stock/' + esc(s) + '">' + esc(s) + '</a>';
@@ -271,11 +359,20 @@
     }
 
     html += '<div class="label" id="q-note">' + esc(searchNote(st, res)) + '</div>' +
-      '<div id="q-list">' + searchList(st, res) + '</div><div class="spacer"></div>';
+      '<div id="q-list" class="group">' + searchList(st, res) + '</div><div class="spacer"></div>';
     return html;
   }
 
   /* ---------------- Stock ka panna ---------------- */
+
+  // 1D ki chalti candle -- pakki closing se alag peela patta.
+  function liveState(st, u) {
+    var lv = u.tf === '1D' && st.live && st.live.map[u.sym];
+    if (!lv || !lv.k) return '';
+    var kd = liveKind(lv.k);
+    return '<div class="state live"><b>CLOSING BAAKI</b><span>Aaj ki candle abhi <em>' + esc(kd.what) + '</em>' +
+      ' · ' + esc(st.live.at) + ' tak, bhav <em class="num">' + num(lv.close) + '</em>. 3:30 ki closing tak badal sakta hai.</span></div>';
+  }
 
   function statusCard(st, u) {
     var o = sbOf(st, u);
@@ -287,7 +384,7 @@
         : 'Pichhli 20 candle mein squeeze ke baad band ke bahar koi close nahi.';
       return '<div class="status none">' + kick +
         '<div class="status-h">Abhi nahi hua</div>' +
-        '<div class="status-s">' + esc(why) + '</div></div>';
+        '<div class="status-s">' + esc(why) + '</div>' + liveState(st, u) + '</div>';
     }
     var state;
     if (o.active) {
@@ -303,11 +400,11 @@
     return '<div class="status ' + o.side + '">' + kick +
       '<div class="status-h">' + esc(headline(o)) + '</div>' +
       '<div class="status-s">HA ' + esc(bandTxt(o)) + ' · ' + esc(whenTxt(o)) + ' ' + sbSide(o) + '</div>' +
-      state + '</div>';
+      state + liveState(st, u) + '</div>';
   }
 
   function tfTable(st, rows, tf) {
-    return '<div class="label">SAB TIMEFRAME PAR</div>' + rows.map(function (r) {
+    return '<div class="label">SAB TIMEFRAME PAR · DABAO TO WAHI KHULE</div><div class="group">' + rows.map(function (r) {
       var o = sbOf(st, r);
       var name, meta, pill;
       if (o) {
@@ -325,7 +422,7 @@
         '<span class="badge-sq' + (r.tf === tf ? '' : ' plain') + '">' + esc(r.tf) + '</span>' +
         '<span class="grow"><span class="name">' + name + '</span>' +
         '<span class="meta">' + esc(meta) + '</span></span>' + pill + '</button>';
-    }).join('');
+    }).join('') + '</div>';
   }
 
   function viewStock(st, sym, tf) {
@@ -409,19 +506,19 @@
       if (u.hbl) bits.push('HA close abhi lower BB ke <b>neeche</b>');
       if (u.mbb_b) bits.push('Mid-BB ke <b>upar</b> close');
       if (u.mbb_s) bits.push('Mid-BB ke <b>neeche</b> close');
-      if (bits.length) html += '<div class="note">' + bits.join('<br>') + '</div>';
+      if (bits.length) html += '<div class="label">BAND KA HAAL</div><div class="panel notes">' + bits.map(function (b) { return '<p>' + b + '</p>'; }).join('') + '</div>';
     }
 
     html += V.evLines(st, u);
 
     if (mine.length) {
-      html += '<div class="label">ISKE ALERTS</div>' + mine.map(function (a) {
+      html += '<div class="label">ISKE SCANNER ALERTS</div><div class="group">' + mine.map(function (a) {
         return '<button class="row" type="button" data-act="stock-tf" data-v="' + esc(a.tf) + '">' +
           '<span class="badge-sq plain">' + esc(a.tf) + '</span>' +
           '<span class="grow"><span class="name">' + esc(setupName(a.setup)) + '</span>' +
           '<span class="meta">' + esc(sqzText(a.sqz_ago) || ('SQ% ' + num(a.sq, 1))) + '</span></span>' +
           (a.side ? sideTag(a.side) : '') + '</button>';
-      }).join('');
+      }).join('') + '</div>';
     }
 
     html += '<div class="btnrow"><a class="btn wide" ' + V.tvLink(sym) + '>' +
@@ -432,6 +529,7 @@
   V.sbOf = sbOf;
   V.activeTag = activeTag;
   V.homeTop = homeTop;
+  V.liveKind = liveKind;
   V.search = viewSearch;
   V.searchRows = searchRows;
   V.searchList = searchList;

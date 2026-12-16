@@ -13,6 +13,7 @@
   var LS_BO = 'sba.bo';
   var LS_TV = 'sba.tv';
   var LS_SX = 'sba.sx';
+  var LS_UI = 'sba.ui';
 
   var st = {
     feed: null,
@@ -27,6 +28,8 @@
           band: 'rsi', scale: 'pre', top: 25 },
     // Khojo aur stock ka panna: kis timeframe par, kab hua, kis haal mein.
     sx: { tf: '1D', when: '*', state: '*', q: '', recent: [] },
+    // Squeeze/Breakout ke control khule hain ya simte hue.
+    ui: { sq: true, bo: true },
     runNote: '',
     loadError: ''
   };
@@ -151,7 +154,7 @@
     if (st.univTfs.length && st.bo.tf !== 'all' && st.univTfs.indexOf(st.bo.tf) < 0) {
       st.bo.tf = st.univTfs.indexOf('1H') >= 0 ? '1H' : st.univTfs[st.univTfs.length - 1];
     }
-    if (st.univTfs.length && st.univTfs.indexOf(st.sx.tf) < 0) {
+    if (st.univTfs.length && st.sx.tf !== 'all' && st.univTfs.indexOf(st.sx.tf) < 0) {
       st.sx.tf = st.univTfs.indexOf('1D') >= 0 ? '1D' : st.univTfs[st.univTfs.length - 1];
     }
     applyFilter();
@@ -314,12 +317,20 @@
     }
 
     // Home ke "sab dekho" se: Khojo usi chhanni par khule.
-    if (page === 'search' && r.query.state) {
-      st.sx.state = r.query.state === 'wait' ? 'wait' : 'act';
-      st.sx.when = '*';
+    // Tile aur "sab ›" usi chhanni par khulte hain jiski ginti dikhayi thi.
+    if (page === 'search' && (r.query.state || r.query.when || r.query.tf)) {
+      var qs = r.query;
+      st.sx.state = ['act', 'wait', 'actday'].indexOf(qs.state) >= 0 ? qs.state : '*';
+      st.sx.when = ['aaj', 'kal', 'date', 'live'].indexOf(qs.when) >= 0 ? qs.when : '*';
+      if (qs.tf === 'all' || st.univTfs.indexOf(qs.tf) >= 0) st.sx.tf = qs.tf;
       st.sx.q = '';
       saveSx();
       history.replaceState(null, '', '#/search');
+    }
+    if (page === 'breakout' && r.query.live) {
+      st.bo.tf = '1D'; st.bo.when = 'day'; st.bo.day = -1;
+      writeJSON(LS_BO, st.bo);
+      history.replaceState(null, '', '#/breakout');
     }
     if (page === 'stock' && r.parts[1] && st.uidx) {
       var seen = st.sx.recent.filter(function (s) { return s !== r.parts[1]; });
@@ -401,6 +412,8 @@
     var listEl = document.getElementById('sq-list');
     var valEl = document.getElementById('sq-val');
     if (countEl) countEl.textContent = res.rows.length;
+    var ctl = document.getElementById('ctl-n');
+    if (ctl) ctl.textContent = res.rows.length;
     if (listEl) listEl.innerHTML = V.funnelList(st, res);
     var noteEl = document.getElementById('sq-note');
     if (noteEl && st.sq.view !== 'open') {
@@ -421,6 +434,7 @@
       if (el) el.textContent = txt;
     };
     set('bo-count', res.rows.length);
+    set('ctl-n', res.rows.length);
     set('bo-val', 'top ' + res.rows.length);
     set('bo-note', V.boNote(st, res));
     var listEl = document.getElementById('bo-list');
@@ -448,6 +462,13 @@
     }
 
     if (act === 'hint-off') { Shell.hintOff(); render(); return; }
+    if (act === 'ctrl') {
+      st.ui[val] = !(st.ui[val] !== false);
+      writeJSON(LS_UI, st.ui);
+      render();
+      if (st.ui[val]) global.scrollTo(0, 0);
+      return;
+    }
 
     if (act === 'sx-tf' || act === 'sx-when' || act === 'sx-state') {
       st.sx[act.slice(3)] = val;
@@ -617,11 +638,17 @@
   var savedSx = readJSON(LS_SX, null);
   if (savedSx && typeof savedSx === 'object') {
     if (typeof savedSx.tf === 'string') st.sx.tf = savedSx.tf;
-    if (['*', 'aaj', 'kal', 'date'].indexOf(savedSx.when) >= 0) st.sx.when = savedSx.when;
-    if (['*', 'act', 'wait'].indexOf(savedSx.state) >= 0) st.sx.state = savedSx.state;
+    if (['*', 'aaj', 'kal', 'date', 'live'].indexOf(savedSx.when) >= 0) st.sx.when = savedSx.when;
+    if (['*', 'act', 'wait', 'actday'].indexOf(savedSx.state) >= 0) st.sx.state = savedSx.state;
     if (Array.isArray(savedSx.recent)) {
       st.sx.recent = savedSx.recent.filter(function (s) { return typeof s === 'string'; }).slice(0, 8);
     }
+  }
+
+  var savedUi = readJSON(LS_UI, null);
+  if (savedUi && typeof savedUi === 'object') {
+    st.ui.sq = savedUi.sq !== false;
+    st.ui.bo = savedUi.bo !== false;
   }
 
   // Pehli render se PEHLE -- cached feed hone par boot par hi render
