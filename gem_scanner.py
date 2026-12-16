@@ -2200,14 +2200,24 @@ def run_scanner(
     return outputs
 
 
-def scan_rsi_cross_setup(syms_nse: List[str], syms_yf: List[str]) -> pd.DataFrame:
+def scan_rsi_cross_setup(
+    syms_nse: List[str],
+    syms_yf: List[str],
+    scan_timeframes: Optional[List[str]] = None,
+) -> pd.DataFrame:
     """RSI-BB Cross setup -- current RSI band se bahar nikla (upar ya neeche),
     aur pichli candle ka RSI band ke andar (upper aur lower ke beech) tha.
 
     Intraday TFs par cross tabhi ginta hai jab RSI squeeze usi candle par
     chal raha ho, ya squeeze ko atmost RSI_CROSS_SQUEEZE_MAX_BARS candles
     hui hon. Higher TFs par filter nahi lagta (cross-only, pehle jaisa)."""
-    groups = timeframe_groups(RSI_CROSS_TIMEFRAMES)
+    # Sirf wahi TF jinki is run mein baari hai. Pehle har cross run saare
+    # RSI_CROSS_TIMEFRAMES scan karta tha -- yaani bazaar ke dauraan har 15
+    # min 1D/2D/3D/1W/1M ki ADHOORI candle par: Discord par unke cross alert
+    # jaate the (16 Dec 3:15 ke run mein 1D/2D/3D/1M), aur feed ke 1D rows
+    # din bhar chalti candle se badalte rehte the.
+    tfs = [tf for tf in (scan_timeframes or RSI_CROSS_TIMEFRAMES) if tf in RSI_CROSS_TIMEFRAMES]
+    groups = timeframe_groups(tfs)
     rows: List[Dict[str, Any]] = []
 
     for nse, yf_sym in tqdm(list(zip(syms_nse, syms_yf)), desc="RSI-BB cross scan", unit="stock"):
@@ -2431,7 +2441,7 @@ def main() -> None:
                 scan_mid_bb_setup(syms_nse, syms_yf) if mid_bb_due_tfs else pd.DataFrame()
             )
             outputs["RSI_BB_Cross_Setup"] = (
-                scan_rsi_cross_setup(syms_nse, syms_yf) if rsi_cross_due_tfs else pd.DataFrame()
+                scan_rsi_cross_setup(syms_nse, syms_yf, rsi_cross_due_tfs) if rsi_cross_due_tfs else pd.DataFrame()
             )
 
             export_excel(outputs)
