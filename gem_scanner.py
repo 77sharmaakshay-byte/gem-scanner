@@ -1545,6 +1545,12 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         df.index, new_buy_setup, new_sell_setup, ha["HA_High"], ha["HA_Low"], high, low
     )
     out["sb_event"] = sb_event
+    wt_event = pd.Series("", index=df.index, dtype=object)
+    wt_event.iloc[-1] = _watch_event(
+        df.index, ha_above_bb, ha_below_bb, price_squeeze_now, rsi_kc_squeeze,
+        ha["HA_Close"], ha["HA_High"], ha["HA_Low"], price_upper, price_lower, high, low,
+    )
+    out["wt_event"] = wt_event
     out["ha_body_ratio"] = ha_body_ratio
     out["strong_bull"] = strong_bull.astype(int)
     out["strong_bear"] = strong_bear.astype(int)
@@ -1932,6 +1938,85 @@ def _squeeze_break(
     )
 
 
+WATCH_SQZ_REACH = 3  # event candle samet, kitni candle peeche tak squeeze dhoondhna
+
+
+def _watch_event(
+    index: pd.Index,
+    above: pd.Series,
+    below: pd.Series,
+    price_sq: pd.Series,
+    rsi_sq: pd.Series,
+    ha_close: pd.Series,
+    ha_high: pd.Series,
+    ha_low: pd.Series,
+    upper: pd.Series,
+    lower: pd.Series,
+    high: pd.Series,
+    low: pd.Series,
+) -> str:
+    """"Stocks to watch": aakhri BAND HO CHUKI daily/weekly candle par HA close
+    band ke bahar gaya, aur pichhli candle andar thi. JSON list ya "".
+
+    [dt, s, pago, rago, lvl, hac, band, brk]
+      dt    us candle ki tareekh YYYYMMDD (weekly mein hafte ka Monday)
+      s     1 upper band ke upar, 2 lower band ke neeche
+      pago  Price BB squeeze (BB, Keltner ke andar) kitni candle pehle tha,
+            0 = isi candle; WATCH_SQZ_REACH tak nahi mila to -1
+      rago  wahi RSI BB squeeze -- rsi_kc_squeeze, jo app ka SQUEEZE nishaan bhi
+            hai (rsi_squeeze_now ki 1.5 wali shart RSI par lagti hi nahi)
+      lvl   buy mein HA high (+buffer), sell mein HA low (-buffer)
+      hac/band  us candle ka HA close aur jo band toda
+      brk   1 agar baad ki (chalti) candle lvl paar kar chuki
+
+    Candle band hui ya nahi, ye ghadi se: 1D 15:30 par, 1W Friday 15:30 par.
+    Hafte ke beech EOD run mein aakhri weekly candle chal rahi hoti hai --
+    tab pichhli (poori) candle dekhte hain, taaki list poore hafte wahi rahe.
+    Dono squeeze alag bhejte hain; "koi bhi / dono" app chunta hai."""
+    if not isinstance(index, pd.DatetimeIndex) or len(index) < 6:
+        return ""
+    idx = index
+    if idx.tz is not None:
+        idx = idx.tz_convert(LOCAL_TIMEZONE).tz_localize(None)
+    step = pd.Series(idx).diff().median()
+    if pd.Timedelta(hours=20) <= step <= pd.Timedelta(days=1, hours=12):
+        end = idx[-1].normalize() + pd.Timedelta(hours=15, minutes=30)
+    elif pd.Timedelta(days=5) <= step <= pd.Timedelta(days=8):
+        end = idx[-1].normalize() + pd.Timedelta(days=4, hours=15, minutes=30)
+    else:
+        return ""
+    n = len(idx)
+    c = n - 1 if _local_now_naive() >= end else n - 2
+    a = above.to_numpy(dtype=bool)
+    b = below.to_numpy(dtype=bool)
+    if a[c] and not a[c - 1]:
+        side = 1
+    elif b[c] and not b[c - 1]:
+        side = 2
+    else:
+        return ""
+    ps = price_sq.to_numpy(dtype=bool)
+    rs = rsi_sq.to_numpy(dtype=bool)
+    ago = lambda arr: next((k for k in range(WATCH_SQZ_REACH + 1) if c - k >= 0 and arr[c - k]), -1)
+    pago, rago = ago(ps), ago(rs)
+    if pago < 0 and rago < 0:
+        return ""
+    lvl = (float(ha_high.iloc[c]) + ENTRY_BUFFER) if side == 1 \
+        else max(0.05, float(ha_low.iloc[c]) - ENTRY_BUFFER)
+    band = float((upper if side == 1 else lower).iloc[c])
+    hac = float(ha_close.iloc[c])
+    if any(np.isnan(v) for v in (lvl, band, hac)):
+        return ""
+    brk = 0
+    if c < n - 1:
+        brk = int(float(high.iloc[-1]) >= lvl) if side == 1 else int(float(low.iloc[-1]) <= lvl)
+    return json.dumps(
+        [int(idx[c].strftime("%Y%m%d")), side, pago, rago, round(lvl, 2),
+         round(hac, 2), round(band, 2), brk],
+        separators=(",", ":"),
+    )
+
+
 def _events_or_none(value: Any) -> Optional[List[List[int]]]:
     if not isinstance(value, str) or not value:
         return None
@@ -1975,6 +2060,7 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
         "hbl": int(last.get("ha_below_bb", 0)),
         "ev": _events_or_none(last.get("bo_events")),
         "sb": _events_or_none(last.get("sb_event")),
+        "wt": _events_or_none(last.get("wt_event")),
     }
 
 

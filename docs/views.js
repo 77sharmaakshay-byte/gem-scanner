@@ -320,6 +320,10 @@
       '<a class="row" href="#/filter"><span class="badge-sq plain">' + FILTER_SVG + '</span>' +
       '<span class="grow"><span class="name">Filter lagao</span>' +
       '<span class="meta">Setup, timeframe, taraf aur band ki chaudai se chhaano</span></span>' +
+      '<span class="pill quiet">›</span></a>' +
+      '<a class="row" href="#/watch"><span class="badge-sq eod">EYE</span>' +
+      '<span class="grow"><span class="name">Stocks to watch</span>' +
+      '<span class="meta">Squeeze ke baad band ke bahar weekly/daily closing -- agle hafte aur kal ke liye</span></span>' +
       '<span class="pill quiet">›</span></a></div>';
 
     var groups = [

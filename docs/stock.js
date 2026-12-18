@@ -184,7 +184,8 @@
       tile('#/channels', real.length, 'Scanner signals', 'saare channel', 'sig') +
     '</div>';
 
-    html += '<a class="searchbox" href="#/search">' + SEARCH_SVG +
+    html += (V.watchCard ? V.watchCard(st) : '') +
+      '<a class="searchbox" href="#/search">' + SEARCH_SVG +
       '<span>Stock khojo -- LT, RELIANCE…</span></a>';
 
     var order = function (x, y) {

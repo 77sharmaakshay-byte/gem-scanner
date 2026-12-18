@@ -14,6 +14,7 @@
   var LS_TV = 'sba.tv';
   var LS_SX = 'sba.sx';
   var LS_UI = 'sba.ui';
+  var LS_WT = 'sba.wt';
 
   var st = {
     feed: null,
@@ -30,6 +31,8 @@
     sx: { tf: '1D', when: '*', state: '*', q: '', recent: [] },
     // Squeeze/Breakout ke control khule hain ya simte hue.
     ui: { sq: true, bo: true },
+    // Stocks to watch: weekly ya daily, kaun sa squeeze, kis taraf.
+    wt: { tf: '1W', sq: 'any', side: '*' },
     runNote: '',
     loadError: ''
   };
@@ -347,6 +350,7 @@
     else if (page === 'breakout') html = V.breakout(st);
     else if (page === 'filter') html = V.filter(st);
     else if (page === 'settings') html = Scan.view();
+    else if (page === 'watch') html = V.watch(st);
     else if (page === 'stock') html = V.stock(st, r.parts[1] || '', r.parts[2] || '');
     else html = V.feed(st);
 
@@ -365,10 +369,10 @@
     var f = st.filter;
     var filtered = page === 'feed' && (f.setups.length || f.tfs.length ||
       f.side || f.maxWidth || f.maxBars !== 999);
-    var detail = page === 'stock' || page === 'filter' || page === 'settings' || filtered;
+    var detail = page === 'stock' || page === 'filter' || page === 'settings' || page === 'watch' || filtered;
     document.body.setAttribute('data-detail', detail ? '1' : '0');
     ttlEl.textContent = page === 'stock' ? (r.parts[1] || '') : page === 'filter' ? 'Filter'
-      : page === 'settings' ? 'Setup' : filtered ? 'Chhani hui feed' : '';
+      : page === 'settings' ? 'Setup' : page === 'watch' ? 'Stocks to watch' : filtered ? 'Chhani hui feed' : '';
 
     if (same) {
       global.scrollTo(0, keepY);
@@ -391,7 +395,7 @@
       }
     });
 
-    var tab = page === 'stock' ? 'search' : (page === 'filter' || page === 'settings') ? '' : page;
+    var tab = page === 'stock' ? 'search' : (page === 'filter' || page === 'settings') ? '' : page === 'watch' ? 'feed' : page;
     Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) {
       if (a.getAttribute('data-tab') === tab) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -462,6 +466,12 @@
     }
 
     if (act === 'hint-off') { Shell.hintOff(); render(); return; }
+    if (act === 'wt-tf' || act === 'wt-sq' || act === 'wt-side') {
+      st.wt[act.slice(3)] = val;
+      writeJSON(LS_WT, st.wt);
+      render();
+      return;
+    }
     if (act === 'ctrl') {
       st.ui[val] = !(st.ui[val] !== false);
       writeJSON(LS_UI, st.ui);
@@ -643,6 +653,13 @@
     if (Array.isArray(savedSx.recent)) {
       st.sx.recent = savedSx.recent.filter(function (s) { return typeof s === 'string'; }).slice(0, 8);
     }
+  }
+
+  var savedWt = readJSON(LS_WT, null);
+  if (savedWt && typeof savedWt === 'object') {
+    if (['1W', '1D'].indexOf(savedWt.tf) >= 0) st.wt.tf = savedWt.tf;
+    if (['any', 'price', 'rsi', 'both'].indexOf(savedWt.sq) >= 0) st.wt.sq = savedWt.sq;
+    if (['*', 'up', 'dn'].indexOf(savedWt.side) >= 0) st.wt.side = savedWt.side;
   }
 
   var savedUi = readJSON(LS_UI, null);
