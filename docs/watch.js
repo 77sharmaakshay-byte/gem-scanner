@@ -184,10 +184,10 @@
       sub = 'upper BB se ' + num((1 - e[2] / e[3]) * 100, 2) + '% neeche · 31 Dec tak paar kare to breakout';
       cls = ' hold';
     } else if (!e[6]) {
-      sub = 'saal ka high pichhle 5 saal ke high se neeche -- mother candle';
+      sub = 'saal ka HA high pichhle saal ke HA high se neeche -- mother candle';
       cls = ' hold';
     } else {
-      sub = (up ? 'HA high ' : 'HA low ') + num(e[9]) + ' · high pichhle 5 saal se upar';
+      sub = (up ? 'HA high ' : 'HA low ') + num(e[9]) + ' · HA high pichhle saal se upar';
       cls = ' ok' + (up ? '' : ' dn');
     }
     return '<a class="row" href="#/stock/' + esc(x.sym) + '/1M">' +
@@ -207,7 +207,7 @@
       '<div class="group" id="wt-fresh">' + (r.fresh.length ? r.fresh.map(function (x) { return y12Row(x, r.m, 'fresh'); }).join('')
         : '<p class="empty">Is squeeze par koi nahi. Slider daayein khisakao.</p>') + '</div>';
     if (r.cut5.length) {
-      html += '<div class="label">5 SAAL KE HIGH WALI SHART SE HATE · ' + r.cut5.length + '</div>' +
+      html += '<div class="label">PICHHLE SAAL KE HIGH WALI SHART SE HATE · ' + r.cut5.length + '</div>' +
         '<div class="group">' + r.cut5.map(function (x) { return y12Row(x, r.m, 'cut'); }).join('') + '</div>';
     }
     if (r.near.length) {
@@ -244,7 +244,7 @@
             (v === '*' ? 'Dono' : v === 'up' ? 'Upper BB ke upar' : 'Lower BB ke neeche') + '</button>';
         }).join('') +
       '</div><div class="chips" style="margin-top:8px">' +
-        '<button class="chip act" type="button" data-act="wt-hi" data-v="1" aria-pressed="' + (w.hi === 1) + '">High pichhle 5 saal se upar</button>' +
+        '<button class="chip act" type="button" data-act="wt-hi" data-v="1" aria-pressed="' + (w.hi === 1) + '">High pichhle saal se upar</button>' +
         '<button class="chip" type="button" data-act="wt-hi" data-v="0" aria-pressed="' + (w.hi === 0) + '">High ki shart nahi</button>' +
       '</div></div>';
     html += '<div id="wt-lists">' + y12Lists(st, r) + '</div>' +

@@ -196,7 +196,12 @@ MIN_BARS_SCAN = 80
 # low unke low se neeche. Warna bada pichhla candle upar latka rehta hai aur
 # band ke bahar close sirf uske andar ki halchal hai. Har jagah lagta hai:
 # HA close band ke bahar, RSI BB cross, squeeze-breakout, Breakout/Watch list.
-BREAK_CLEAR_BARS = 5
+BREAK_CLEAR_BARS = 1
+# Aapka TradingView chart Heikin Ashi par hai, to wahan BB, Keltner, RSI sab
+# HA close (aur HA high/low) par bante hain. Scanner bhi wahi karta hai --
+# WIPRO 1W 24 Feb 2020: TV lower BB 117.34, HA par 117.35, asli close par
+# 115.11 (ek hafta der se signal). Entry/ACTIVE asli bhav se hi tootta hai.
+INDICATOR_SOURCE_HA = True
 SCAN_MIN4_FIELDS = (
     "rsi_width", "price_width_pct", "rsi_width_ratio", "price_width_ratio",
     "rsi_width_ratio_prev", "price_width_ratio_prev", "rsi_width_pctl", "price_width_pctl",
@@ -1010,6 +1015,15 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         if "Volume" in df.columns
         else pd.Series(0.0, index=df.index)
     )
+    # Asli bhav: dikhane, entry level paar hone (ACTIVE) aur moves ke liye.
+    real_open, real_high, real_low, real_close = open_, high, low, close
+    ha = calc_heikin_ashi(df)
+    if INDICATOR_SOURCE_HA:
+        open_ = ha["HA_Open"].astype(float)
+        high = ha["HA_High"].astype(float)
+        low = ha["HA_Low"].astype(float)
+        close = ha["HA_Close"].astype(float)
+    ind = pd.DataFrame({"Open": open_, "High": high, "Low": low, "Close": close}, index=df.index)
 
     price_basis, price_upper, price_lower = calc_bb(close, PRICE_BB_LENGTH, PRICE_BB_MULT)
     price_width_pct = ((price_upper - price_lower) / price_basis.replace(0, np.nan)) * 100
@@ -1034,7 +1048,7 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     # warna app ke Price BB tab par RSI ka number dikhta hai.
     price_squeeze_base = price_width_ratio.le(RSI_CROSS_SQUEEZE_LOCALMIN_TOL).fillna(False)
     price_squeeze_bars_ago = _bars_since_true(price_squeeze_base)
-    tr = calc_true_range(df)
+    tr = calc_true_range(ind)
     kc_basis = calc_ema(close, PRICE_BB_LENGTH)
     kc_atr = tr.rolling(PRICE_BB_LENGTH, min_periods=PRICE_BB_LENGTH).mean()
     squeeze_15 = price_lower.gt(kc_basis - 1.5 * kc_atr) & price_upper.lt(kc_basis + 1.5 * kc_atr)
@@ -1254,7 +1268,6 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
 
     volume_z = vbb_zscore
 
-    ha = calc_heikin_ashi(df)
     ha_bb_basis, ha_bb_upper, ha_bb_lower = calc_bb(ha["HA_Close"], HA_BB_LENGTH, HA_BB_MULT)
     ha_above_bb = (ha["HA_Close"].gt(price_upper) & clear_up).fillna(False)
     ha_below_bb = (ha["HA_Close"].lt(price_lower) & clear_dn).fillna(False)
@@ -1469,10 +1482,10 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     master_score += np.where(mom_squeeze_fire, 2.0, np.where(mom_squeeze, 1.0, 0.0))
 
     out = pd.DataFrame(index=df.index)
-    out["Open"] = open_
-    out["High"] = high
-    out["Low"] = low
-    out["Close"] = close
+    out["Open"] = real_open
+    out["High"] = real_high
+    out["Low"] = real_low
+    out["Close"] = real_close
     out["Volume"] = volume
 
     out["rsi"] = rsi
@@ -1568,13 +1581,13 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     out["bo_events"] = bo_events
     sb_event = pd.Series("", index=df.index, dtype=object)
     sb_event.iloc[-1] = _squeeze_break(
-        df.index, new_buy_setup, new_sell_setup, ha["HA_High"], ha["HA_Low"], high, low
+        df.index, new_buy_setup, new_sell_setup, ha["HA_High"], ha["HA_Low"], real_high, real_low
     )
     out["sb_event"] = sb_event
     wt_event = pd.Series("", index=df.index, dtype=object)
     wt_event.iloc[-1] = _watch_event(
         df.index, ha_above_bb, ha_below_bb, price_squeeze_now, rsi_kc_squeeze,
-        ha["HA_Close"], ha["HA_High"], ha["HA_Low"], price_upper, price_lower, high, low,
+        ha["HA_Close"], ha["HA_High"], ha["HA_Low"], price_upper, price_lower, real_high, real_low,
     )
     out["wt_event"] = wt_event
     out["ha_body_ratio"] = ha_body_ratio
@@ -2159,13 +2172,15 @@ def _y12_entry(yr: pd.DataFrame, c: int) -> Optional[List[Any]]:
             sabse kam -- app ka squeeze slider isi par chalta hai
       kmin  wahi BB / Keltner(2 ATR) anupaat, 1 se kam = scanner wala squeeze
       lvl   HA high (sell mein HA low)"""
-    close = yr["Close"]
-    basis, up, lo = calc_bb(close, PRICE_BB_LENGTH, PRICE_BB_MULT)
-    atr = calc_true_range(yr).rolling(PRICE_BB_LENGTH, min_periods=PRICE_BB_LENGTH).mean()
-    width = (up - lo) / basis.replace(0, np.nan) * 100
-    kc = (up - lo) / (4 * atr).replace(0, np.nan)
     ha = calc_heikin_ashi(yr)
     hac = ha["HA_Close"]
+    # Chart Heikin Ashi par hai, to band bhi HA close par (INDICATOR_SOURCE_HA).
+    close = hac if INDICATOR_SOURCE_HA else yr["Close"]
+    basis, up, lo = calc_bb(close, PRICE_BB_LENGTH, PRICE_BB_MULT)
+    src = pd.DataFrame({"High": ha["HA_High"], "Low": ha["HA_Low"], "Close": hac}) if INDICATOR_SOURCE_HA else yr
+    atr = calc_true_range(src).rolling(PRICE_BB_LENGTH, min_periods=PRICE_BB_LENGTH).mean()
+    width = (up - lo) / basis.replace(0, np.nan) * 100
+    kc = (up - lo) / (4 * atr).replace(0, np.nan)
     if c < PRICE_BB_LENGTH or np.isnan(up.iloc[c]) or np.isnan(up.iloc[c - 1]):
         return None
     above = lambda i: hac.iloc[i] > up.iloc[i]
@@ -2178,7 +2193,7 @@ def _y12_entry(yr: pd.DataFrame, c: int) -> Optional[List[Any]]:
         side = 3
     else:
         return None
-    hi, low = yr["High"], yr["Low"]
+    hi, low = (ha["HA_High"], ha["HA_Low"]) if INDICATOR_SOURCE_HA else (yr["High"], yr["Low"])
     k0 = max(0, c - BREAK_CLEAR_BARS)
     if side == 2:
         clr = int(low.iloc[c] <= low.iloc[k0:c].min())
