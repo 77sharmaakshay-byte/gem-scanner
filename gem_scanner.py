@@ -191,6 +191,12 @@ CHECK_DATA_FRESHNESS = True
 REJECT_STALE_DATA = False
 DOWNLOAD_DELAY = 0.20
 MIN_BARS_SCAN = 80
+# "Mother candle" se bachav: breakout tabhi gina jaata hai jab us candle ka
+# asli high pichhli itni candles ke high se upar (ya barabar) ho -- sell mein
+# low unke low se neeche. Warna bada pichhla candle upar latka rehta hai aur
+# band ke bahar close sirf uske andar ki halchal hai. Har jagah lagta hai:
+# HA close band ke bahar, RSI BB cross, squeeze-breakout, Breakout/Watch list.
+BREAK_CLEAR_BARS = 5
 LOCAL_TIMEZONE = "Asia/Kolkata"
 MARKET_OPEN_OFFSET_MINUTES = 9 * 60 + 15
 
@@ -1140,8 +1146,11 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         cross_line.shift(1).le(rsi_upper.shift(1))
         & cross_line.shift(1).ge(rsi_lower.shift(1))
     ).fillna(False)
-    rsi_bb_cross_buy = (cross_line.gt(rsi_upper) & rsi_prev_inside_bb).fillna(False)
-    rsi_bb_cross_sell = (cross_line.lt(rsi_lower) & rsi_prev_inside_bb).fillna(False)
+    # BREAK_CLEAR_BARS: candle ne pichhli candles ka high/low saaf kiya ya nahi.
+    clear_up = high.ge(high.shift(1).rolling(BREAK_CLEAR_BARS, min_periods=1).max()).fillna(False)
+    clear_dn = low.le(low.shift(1).rolling(BREAK_CLEAR_BARS, min_periods=1).min()).fillna(False)
+    rsi_bb_cross_buy = (cross_line.gt(rsi_upper) & rsi_prev_inside_bb & clear_up).fillna(False)
+    rsi_bb_cross_sell = (cross_line.lt(rsi_lower) & rsi_prev_inside_bb & clear_dn).fillna(False)
 
     # Squeeze window: is candle par squeeze chal raha ho, ya pichhli
     # RSI_CROSS_SQUEEZE_MAX_BARS candles mein kabhi chala ho.
@@ -1243,8 +1252,8 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
 
     ha = calc_heikin_ashi(df)
     ha_bb_basis, ha_bb_upper, ha_bb_lower = calc_bb(ha["HA_Close"], HA_BB_LENGTH, HA_BB_MULT)
-    ha_above_bb = ha["HA_Close"].gt(price_upper).fillna(False)
-    ha_below_bb = ha["HA_Close"].lt(price_lower).fillna(False)
+    ha_above_bb = (ha["HA_Close"].gt(price_upper) & clear_up).fillna(False)
+    ha_below_bb = (ha["HA_Close"].lt(price_lower) & clear_dn).fillna(False)
 
     body = (ha["HA_Close"] - ha["HA_Open"]).abs()
     candle_range = (ha["HA_High"] - ha["HA_Low"]).replace(0, np.nan)
