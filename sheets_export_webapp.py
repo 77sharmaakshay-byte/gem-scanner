@@ -5,6 +5,10 @@ import pandas as pd
 
 APPS_SCRIPT_URL = os.environ.get("APPS_SCRIPT_URL")
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
+# 21 Dec 2026: Discord band -- user ab sirf app (Scan by Akshay) dekhta hai.
+# Wapas chalana ho to workflow mein DISCORD_ENABLED: "1" daal do; webhook
+# secrets GitHub mein abhi bhi pade hain.
+DISCORD_ENABLED = os.environ.get("DISCORD_ENABLED", "") == "1"
 
 # Per-timeframe channel webhooks (optional -- agar set nahi hain, sirf
 # general wala #general channel use hoga, jo pehle se kaam kar raha hai)
@@ -274,6 +278,8 @@ def _sqz_ago_text(value) -> str:
 
 
 def notify_discord(outputs: dict) -> None:
+    if not DISCORD_ENABLED:
+        return
     """Is run mein jitni bhi sheets mein naya data mila, sabka ek combined
     alert #general (ya default webhook) pe bhejta hai -- squeeze% details ke saath.
     Saath hi, agar per-TF channel webhooks set hain, to har TF ka apna signal
@@ -366,6 +372,8 @@ def notify_discord(outputs: dict) -> None:
         print(f"Discord per-TF notify sent for: {', '.join(per_tf_rows.keys())}")
 
 def notify_discord_heartbeat(scanned_at: str) -> None:
+    if not DISCORD_ENABLED:
+        return
     """Skip-run (koi TF due nahi tha) mein bhi ek chhota confirmation
     bhejta hai #general mein, taaki pata chale system chal raha hai --
     Sheet ke Status tab jaisa hi behavior."""
