@@ -34,7 +34,7 @@
     ui: { sq: true, bo: true },
     // Stocks to watch: weekly ya daily, kaun sa squeeze, kis taraf.
     // Scan tab: TF, Buy/Sell, HA close, squeeze aur har band ka slider.
-    sc: { tf: '1D', side: 'buy', ha: 'upper', sq: 'price',
+    sc: { tf: '1D', side: 'buy', ha: 'upper', sq: 'price', rx: 'all', rc: 'cross',
           price: { scale: 'rel', top: null }, rsi: { scale: 'rel', top: null } },
     wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1 },
     runNote: '',
@@ -472,6 +472,12 @@
     }
 
     if (act === 'hint-off') { Shell.hintOff(); render(); return; }
+    if (act === 'sc-rx' || act === 'sc-rc') {
+      st.sc[act.slice(3)] = val;
+      writeJSON(LS_SC, st.sc);
+      render();
+      return;
+    }
     if (act === 'sc-tf' || act === 'sc-side' || act === 'sc-ha' || act === 'sc-sq') {
       st.sc[act.slice(3)] = val;
       if (act === 'sc-tf') { st.sc.price.top = null; st.sc.rsi.top = null; }
@@ -697,7 +703,10 @@
     if (typeof savedSc.tf === 'string') st.sc.tf = savedSc.tf;
     if (['buy', 'sell'].indexOf(savedSc.side) >= 0) st.sc.side = savedSc.side;
     if (['upper', 'mid', 'none'].indexOf(savedSc.ha) >= 0) st.sc.ha = savedSc.ha;
-    if (['price', 'rsi', 'both'].indexOf(savedSc.sq) >= 0) st.sc.sq = savedSc.sq;
+    if (['price', 'rsi'].indexOf(savedSc.sq) >= 0) st.sc.sq = savedSc.sq;
+    if (savedSc.sq === 'both') { st.sc.sq = 'price'; st.sc.rx = 'out'; }
+    if (['all', 'out'].indexOf(savedSc.rx) >= 0) st.sc.rx = savedSc.rx;
+    if (['cross', 'out'].indexOf(savedSc.rc) >= 0) st.sc.rc = savedSc.rc;
     ['price', 'rsi'].forEach(function (b) {
       var o = savedSc[b];
       if (!o || typeof o !== 'object') return;

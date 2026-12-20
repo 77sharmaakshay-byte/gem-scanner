@@ -1492,6 +1492,9 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     out["rsi_bb_basis"] = rsi_basis
     out["rsi_bb_upper"] = rsi_upper
     out["rsi_bb_lower"] = rsi_lower
+    # Pichhli candle par RSI band ke bahar tha? (1 upar / 2 neeche / 0 andar)
+    _rs = pd.Series(np.where(rsi > rsi_upper, 1, np.where(rsi < rsi_lower, 2, 0)), index=df.index)
+    out["rsi_band_prev"] = _rs.shift(1).where(rsi_upper.shift(1).notna())
     out["rsi_width"] = rsi_width
     out["rsi_width_localmin"] = rsi_width_localmin
     out["rsi_width_ratio"] = rsi_width_ratio
@@ -2099,6 +2102,16 @@ def _row_running(tf: str, last: pd.Series) -> int:
     return int(now < end)
 
 
+def _rsi_band_state(last: pd.Series) -> Optional[List[Any]]:
+    rsi, up, lo = last.get("rsi"), last.get("rsi_bb_upper"), last.get("rsi_bb_lower")
+    if any(v is None or pd.isna(v) for v in (rsi, up, lo)):
+        return None
+    state = 1 if rsi > up else 2 if rsi < lo else 0
+    prev = last.get("rsi_band_prev")
+    prev = None if prev is None or pd.isna(prev) else int(prev)
+    return [state, round(float(rsi), 2), round(float(up), 2), round(float(lo), 2), prev]
+
+
 def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
     """App ke squeeze funnel ke liye ek chhota row.
 
@@ -2143,6 +2156,9 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
             int(pd.notna(last.get("prev_low")) and float(last.get("Low", np.nan)) <= float(last.get("prev_low"))),
         ],
         "pd": None,
+        # RSI apni BB ke bahar? [1 upper ke upar / 2 lower ke neeche / 0, rsi,
+        # upper, lower] -- Scan tab ka "RSI bhi upper BB ke upar" nishaan.
+        "rb": _rsi_band_state(last),
         "ev": _events_or_none(last.get("bo_events")),
         "sb": _events_or_none(last.get("sb_event")),
         "wt": _events_or_none(last.get("wt_event")),

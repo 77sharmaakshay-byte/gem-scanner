@@ -1,7 +1,9 @@
 /* Scan by Akshay -- Scan tab (sada, ek screen).
    1 timeframe  2 Buy/Sell  3 HA close kahan (upper/middle BB, ya shart nahi)
-   4 squeeze: Price BB / RSI BB / dono -- jo chuna uska slider (dono = do
-   slider). Slider wahi "sabse tight N" jo Squeeze tab mein hai, chaar
+   4 Price BB ya RSI BB, uska squeeze slider.
+   Price BB: HA close wali shart + "RSI bhi upper BB ke upar" chhanni (rb).
+   RSI BB: sada -- RSI upper BB ke upar / lower BB ke neeche cross (rb).
+   Purana "Dono" hata -- uski jagah Price BB ke andar RSI wali chhanni. Slider wahi "sabse tight N" jo Squeeze tab mein hai, chaar
    paimano mein se kisi par. Ranking poore timeframe mein hoti hai, phir
    Buy/Sell aur HA wali chhanni lagti hai. */
 (function (global) {
@@ -15,7 +17,25 @@
     buy: [{ id: 'upper', name: 'Upper BB ke upar' }, { id: 'mid', name: 'Middle BB ke upar' }, { id: 'none', name: 'Shart nahi' }],
     sell: [{ id: 'upper', name: 'Lower BB ke neeche' }, { id: 'mid', name: 'Middle BB ke neeche' }, { id: 'none', name: 'Shart nahi' }]
   };
-  var SQ = [{ id: 'price', name: 'Price BB' }, { id: 'rsi', name: 'RSI BB' }, { id: 'both', name: 'Dono' }];
+  var SQ = [{ id: 'price', name: 'Price BB' }, { id: 'rsi', name: 'RSI BB' }];
+  // Price BB ke saath RSI: sab, ya sirf jinka RSI bhi band ke bahar.
+  var RX = {
+    buy: [{ id: 'all', name: 'Shart nahi' }, { id: 'out', name: 'RSI bhi upper BB ke upar' }],
+    sell: [{ id: 'all', name: 'Shart nahi' }, { id: 'out', name: 'RSI bhi lower BB ke neeche' }]
+  };
+  // RSI BB: isi candle cross kiya, ya band ke bahar hai (kabhi bhi gaya ho).
+  var RC = {
+    buy: [{ id: 'cross', name: 'Isi candle upper BB cross' }, { id: 'out', name: 'Upper BB ke upar hai' }],
+    sell: [{ id: 'cross', name: 'Isi candle lower BB cross' }, { id: 'out', name: 'Lower BB ke neeche hai' }]
+  };
+
+  // rb = [haalat 1 upar/2 neeche/0 andar, rsi, upper, lower, pichhli haalat]
+  function rsiOut(r, side) {
+    return Array.isArray(r.rb) && r.rb[0] === (side === 'buy' ? 1 : 2);
+  }
+  function rsiCross(r, side) {
+    return rsiOut(r, side) && r.rb[4] != null && r.rb[4] !== r.rb[0];
+  }
 
   // Scanner ka m4: isi aur pichhli 3 candle mein sabse kam -- kram
   // gem_scanner.SCAN_MIN4_FIELDS jaisa. Breakout candle par band khul jaati
@@ -36,7 +56,7 @@
     return rows;
   }
 
-  function bandsOf(sq) { return sq === 'both' ? ['price', 'rsi'] : [sq]; }
+  function bandsOf(sq) { return [sq === 'rsi' ? 'rsi' : 'price']; }
 
   function seg(act, items, chosen) {
     return '<div class="seg">' + items.map(function (x) {
@@ -90,10 +110,17 @@
     var ranks = {};
     bandsOf(c.sq).forEach(function (b) { ranks[b] = rank(st, b); });
     var pool = shadow(st, c.tf);
-    var haMissing = c.ha === 'mid' && pool.length && pool.every(function (r) { return r.ham == null; });
+    var isRsi = c.sq === 'rsi';
+    var haMissing = !isRsi && c.ha === 'mid' && pool.length && pool.every(function (r) { return r.ham == null; });
     var m4Missing = pool.length && pool.every(function (r) { return !Array.isArray(r.m4); });
+    var rbMissing = pool.length && pool.every(function (r) { return !Array.isArray(r.rb); });
     var rows = pool.filter(function (r) {
-      if (!haOk(r, c.side, c.ha)) return false;
+      if (isRsi) {
+        if (!(c.rc === 'out' ? rsiOut(r, c.side) : rsiCross(r, c.side))) return false;
+      } else {
+        if (!haOk(r, c.side, c.ha)) return false;
+        if (c.rx === 'out' && !rsiOut(r, c.side)) return false;
+      }
       return bandsOf(c.sq).every(function (b) { return ranks[b].set[r.sym]; });
     });
     var key = bandsOf(c.sq)[0];
@@ -102,7 +129,7 @@
       bandsOf(c.sq).forEach(function (bd) { s += (ranks[bd].pos[a.sym] || 1e6) - (ranks[bd].pos[b.sym] || 1e6); });
       return s || ((ranks[key].pos[a.sym] || 0) - (ranks[key].pos[b.sym] || 0));
     });
-    return { rows: rows, pool: pool.length, ranks: ranks, haMissing: haMissing, m4Missing: m4Missing };
+    return { rows: rows, pool: pool.length, ranks: ranks, haMissing: haMissing, m4Missing: m4Missing, rbMissing: rbMissing };
   }
 
   function sliderTxt(band, rk) {
@@ -169,6 +196,9 @@
 
   function list(st, res) {
     var c = st.sc;
+    if (res.rbMissing && (c.sq === 'rsi' || c.rx === 'out')) {
+      return '<p class="empty">RSI band wali jaankari is timeframe ke agle scan ke saath aayegi.</p>';
+    }
     if (res.haMissing) {
       return '<p class="empty">Middle BB wali jaankari is timeframe ke agle scan ke saath aayegi.</p>';
     }
@@ -178,7 +208,13 @@
     }
     var buy = c.side === 'buy';
     return res.rows.map(function (r) {
-      var tags = (r.psq ? ' <span class="tag sqz">PRICE SQZ</span>' : '') + (r.rsq ? ' <span class="tag sqz">RSI SQZ</span>' : '');
+      var out = rsiOut(r, c.side);
+      var tags = (r.psq ? ' <span class="tag sqz">PRICE SQZ</span>' : '') + (r.rsq ? ' <span class="tag sqz">RSI SQZ</span>' : '') +
+        (out ? ' <span class="tag ' + (buy ? 'buy' : 'sell') + '">RSI BHI ' + (buy ? 'UPAR' : 'NEECHE') + '</span>' : '');
+      var rb = Array.isArray(r.rb) ? r.rb : null;
+      var rsiLine = rb ? ('RSI ' + num(rb[1], 1) + ' · band ' + num(rb[3], 1) + '–' + num(rb[2], 1) +
+        (out ? (rsiCross(r, c.side) ? ' · isi candle ' + (buy ? 'upper' : 'lower') + ' BB cross kiya' : ' · pehle se ' + (buy ? 'upar' : 'neeche'))
+             : ' · band ke andar')) : '';
       var ha = r.hab ? 'HA close upper BB ke upar' : r.hbl ? 'HA close lower BB ke neeche'
         : r.ham === 1 ? 'HA close middle BB ke upar' : r.ham === 2 ? 'HA close middle BB ke neeche' : '';
       var ago = brokeAgo(r, c.side);
@@ -189,7 +225,8 @@
       return '<a class="row" href="#/stock/' + esc(r.sym) + '/' + esc(r.tf) + '">' +
         '<span class="grow">' +
           '<span class="name">' + esc(r.sym) + ' ' + V.sideTag(buy ? 'BUY' : 'SELL') + tags + '</span>' +
-          (ha ? '<span class="meta">' + esc(ha) + '</span>' : '') + lines +
+          (ha ? '<span class="meta">' + esc(ha) + '</span>' : '') +
+          (rsiLine ? '<span class="meta' + (out ? ' ok' + (buy ? '' : ' dn') : '') + '">' + esc(rsiLine) + '</span>' : '') + lines +
           (sub ? '<span class="meta">' + esc(sub) + '</span>' : '') +
           candleLines(r, buy) +
         '</span>' +
@@ -213,13 +250,24 @@
     html += '<div class="panel">' + V.stepHead(2, 'BUY YA SELL', c.side === 'buy' ? 'Buy' : 'Sell') +
       seg('sc-side', SIDES, c.side) + '</div>';
 
-    var haItems = HA[c.side];
-    html += '<div class="panel">' + V.stepHead(3, 'HEIKIN ASHI CLOSE',
-        (haItems.filter(function (x) { return x.id === c.ha; })[0] || haItems[0]).name) +
-      seg('sc-ha', haItems, c.ha) + '</div>';
+    var isRsi = c.sq === 'rsi';
+    function pick(items, id) { return (items.filter(function (x) { return x.id === id; })[0] || items[0]); }
 
-    html += '<div class="panel">' + V.stepHead(4, 'SQUEEZE', (SQ.filter(function (x) { return x.id === c.sq; })[0] || SQ[0]).name) +
-      seg('sc-sq', SQ, c.sq);
+    html += '<div class="panel">' + V.stepHead(3, 'KAUNSI BAND', pick(SQ, c.sq).name) +
+      seg('sc-sq', SQ, isRsi ? 'rsi' : 'price') + '</div>';
+
+    if (isRsi) {
+      html += '<div class="panel">' + V.stepHead(4, 'RSI KI BAND', pick(RC[c.side], c.rc).name) +
+        seg('sc-rc', RC[c.side], pick(RC[c.side], c.rc).id) + '</div>';
+    } else {
+      var haItems = HA[c.side];
+      html += '<div class="panel">' + V.stepHead(4, 'HEIKIN ASHI CLOSE', pick(haItems, c.ha).name) +
+        seg('sc-ha', haItems, c.ha) + '</div>';
+      html += '<div class="panel">' + V.stepHead(5, 'RSI BHI?', pick(RX[c.side], c.rx).name) +
+        seg('sc-rx', RX[c.side], pick(RX[c.side], c.rx).id) + '</div>';
+    }
+
+    html += '<div class="panel">' + V.stepHead(isRsi ? 5 : 6, 'SQUEEZE', isRsi ? 'RSI BB' : 'Price BB');
     bandsOf(c.sq).forEach(function (b) {
       var rk = res.ranks[b], cfg = c[b];
       html += '<div class="sc-slider">' +

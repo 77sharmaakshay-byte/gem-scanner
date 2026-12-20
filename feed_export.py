@@ -68,6 +68,7 @@ UNIVERSE_COLS = [
     "m4",
     "pc",
     "pd",
+    "rb",
     "ev",
     "sb",
     "wt",
