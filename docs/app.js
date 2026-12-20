@@ -32,7 +32,7 @@
     // Squeeze/Breakout ke control khule hain ya simte hue.
     ui: { sq: true, bo: true },
     // Stocks to watch: weekly ya daily, kaun sa squeeze, kis taraf.
-    wt: { tf: '1W', sq: 'any', side: '*' },
+    wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1 },
     runNote: '',
     loadError: ''
   };
@@ -131,6 +131,7 @@
     st.universe = toObjects(feed.universe);
     st.days = Array.isArray(feed.days) ? feed.days : [];
     st.live = liveOf(feed, st.universe);
+    st.y12 = feed.y12 && Array.isArray(feed.y12.rows) ? feed.y12 : null;
     st.allAlerts = toObjects(feed.alerts).concat(absoluteRows(st.universe));
 
     var seen = {};
@@ -466,8 +467,10 @@
     }
 
     if (act === 'hint-off') { Shell.hintOff(); render(); return; }
-    if (act === 'wt-tf' || act === 'wt-sq' || act === 'wt-side') {
-      st.wt[act.slice(3)] = val;
+    if (act === 'wt-tf' || act === 'wt-sq' || act === 'wt-side' || act === 'wt-yr' || act === 'wt-m' || act === 'wt-hi') {
+      var key = act.slice(3);
+      st.wt[key] = key === 'hi' ? +val : val;
+      if (key === 'm') st.wt.cut = null;
       writeJSON(LS_WT, st.wt);
       render();
       return;
@@ -570,6 +573,12 @@
       if (qNote) qNote.textContent = V.searchNote(st, found);
       return;
     }
+    if (ev.target && ev.target.getAttribute('data-act') === 'wt-range') {
+      st.wt.cut = parseFloat(ev.target.value);
+      writeJSON(LS_WT, st.wt);
+      V.watchPatch(st);
+      return;
+    }
     if (ev.target && ev.target.getAttribute('data-act') === 'bo-range') {
       st.bo.top = Math.round(parseFloat(ev.target.value));
       writeJSON(LS_BO, st.bo);
@@ -657,7 +666,11 @@
 
   var savedWt = readJSON(LS_WT, null);
   if (savedWt && typeof savedWt === 'object') {
-    if (['1W', '1D'].indexOf(savedWt.tf) >= 0) st.wt.tf = savedWt.tf;
+    if (['1W', '1D', '12M'].indexOf(savedWt.tf) >= 0) st.wt.tf = savedWt.tf;
+    if (['cur', 'prev'].indexOf(savedWt.yr) >= 0) st.wt.yr = savedWt.yr;
+    if (['w', 'k'].indexOf(savedWt.m) >= 0) st.wt.m = savedWt.m;
+    if (typeof savedWt.cut === 'number') st.wt.cut = savedWt.cut;
+    if (savedWt.hi === 0 || savedWt.hi === 1) st.wt.hi = savedWt.hi;
     if (['any', 'price', 'rsi', 'both'].indexOf(savedWt.sq) >= 0) st.wt.sq = savedWt.sq;
     if (['*', 'up', 'dn'].indexOf(savedWt.side) >= 0) st.wt.side = savedWt.side;
   }

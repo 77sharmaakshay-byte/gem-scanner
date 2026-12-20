@@ -220,6 +220,7 @@ def write_feed(
     late_eod: bool = False,
     days: Optional[Sequence[str]] = None,
     live: Optional[Dict[str, Any]] = None,
+    y12: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
     """Feed likho aur path return karo (ya None agar fail ho)."""
     scanned_sets = {
@@ -297,6 +298,7 @@ def write_feed(
         # 1D ki chalti candle (bazaar ke dauraan). None = is run ne chhua
         # nahi, purani rahe; {} = asli 1D scan ho gaya, list khaali.
         "live": (old.get("live") or {}) if live is None else live,
+        "y12": (old.get("y12") or {}) if y12 is None else y12,
         "alerts": {"cols": ALERT_COLS, "rows": alerts},
         "universe": {"cols": UNIVERSE_COLS, "rows": universe},
     }

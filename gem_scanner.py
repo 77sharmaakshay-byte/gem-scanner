@@ -2078,6 +2078,122 @@ LIVE_COLS = ["sym", "close", "k", "rp", "pp", "sb"]
 LIVE_BATCH = 60
 
 
+Y12_MIN_YEARS = PRICE_BB_LENGTH + 1   # 20 saal ki BB + ek pichhla saal
+Y12_SQZ_REACH = 3                     # squeeze: isi saal ya pichhle 3 saal mein
+Y12_NEAR_PCT = 3.0                    # upper BB se itna % neeche = "paas"
+
+
+def _y12_entry(yr: pd.DataFrame, c: int) -> Optional[List[Any]]:
+    """12M candle c ka hisaab, ya None agar kuch kaam ka nahi.
+
+    [year, s, hac, band, phac, pband, clr, wmin, kmin, lvl]
+      s     1 pehli baar HA close upper BB ke upar (pichhla saal neeche),
+            2 pehli baar lower BB ke neeche, 3 upper ke 3% andar (abhi aur
+            pichhle saal dono neeche -- pehli baar todne ke qareeb)
+      clr   1 agar is saal ka high pichhle BREAK_CLEAR_BARS saal ke high se upar
+            (sell mein low unke low se neeche)
+      wmin  BB ki chaudai % (upper-lower / beech), isi aur pichhle 3 saal ka
+            sabse kam -- app ka squeeze slider isi par chalta hai
+      kmin  wahi BB / Keltner(2 ATR) anupaat, 1 se kam = scanner wala squeeze
+      lvl   HA high (sell mein HA low)"""
+    close = yr["Close"]
+    basis, up, lo = calc_bb(close, PRICE_BB_LENGTH, PRICE_BB_MULT)
+    atr = calc_true_range(yr).rolling(PRICE_BB_LENGTH, min_periods=PRICE_BB_LENGTH).mean()
+    width = (up - lo) / basis.replace(0, np.nan) * 100
+    kc = (up - lo) / (4 * atr).replace(0, np.nan)
+    ha = calc_heikin_ashi(yr)
+    hac = ha["HA_Close"]
+    if c < PRICE_BB_LENGTH or np.isnan(up.iloc[c]) or np.isnan(up.iloc[c - 1]):
+        return None
+    above = lambda i: hac.iloc[i] > up.iloc[i]
+    below = lambda i: hac.iloc[i] < lo.iloc[i]
+    if above(c) and not above(c - 1):
+        side = 1
+    elif below(c) and not below(c - 1):
+        side = 2
+    elif not above(c) and not above(c - 1) and hac.iloc[c] >= up.iloc[c] * (1 - Y12_NEAR_PCT / 100):
+        side = 3
+    else:
+        return None
+    hi, low = yr["High"], yr["Low"]
+    k0 = max(0, c - BREAK_CLEAR_BARS)
+    if side == 2:
+        clr = int(low.iloc[c] <= low.iloc[k0:c].min())
+        band, pband, lvl = lo.iloc[c], lo.iloc[c - 1], ha["HA_Low"].iloc[c]
+    else:
+        clr = int(hi.iloc[c] >= hi.iloc[k0:c].max())
+        band, pband, lvl = up.iloc[c], up.iloc[c - 1], ha["HA_High"].iloc[c]
+    w0 = max(0, c - Y12_SQZ_REACH)
+    wmin = width.iloc[w0:c + 1].min()
+    kmin = kc.iloc[w0:c + 1].min()
+    r2 = lambda v: None if v is None or np.isnan(v) else round(float(v), 2)
+    return [int(yr.index[c].year), side, r2(hac.iloc[c]), r2(band), r2(hac.iloc[c - 1]), r2(pband),
+            clr, r2(wmin), r2(kmin), r2(lvl)]
+
+
+def scan_yearly(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, Any]]:
+    """12M (Jan-Dec) Heikin Ashi candle -- app ki "Stocks to watch" ke liye.
+
+    compute_scan_frame ko ~40 candle chahiye; Yahoo par NSE ka data 1996 se hai,
+    to saal ki candle par wo chalta hi nahi. Isliye yahan sirf price BB, HA
+    close aur chaudai alag se nikalte hain. Koi alert nahi jaata.
+
+    Row: [sym, close, cur, prev] -- cur chalti saal ki candle, prev pichhla
+    (band ho chuka) saal; dono _y12_entry ya null."""
+    assert_yfinance()
+    if MAX_STOCKS:
+        syms_nse = syms_nse[:MAX_STOCKS]
+        syms_yf = syms_yf[:MAX_STOCKS]
+    agg = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+    rows: List[List[Any]] = []
+    seen = 0
+    year = 0
+    for start in range(0, len(syms_yf), LIVE_BATCH):
+        part_yf = syms_yf[start:start + LIVE_BATCH]
+        part_nse = syms_nse[start:start + LIVE_BATCH]
+        try:
+            data = yf.download(
+                part_yf, interval="1mo", period="max", progress=False,
+                auto_adjust=False, actions=False, threads=True, group_by="ticker",
+            )
+        except Exception as exc:
+            print(f"12M: batch {start} download fail ({exc})")
+            continue
+        if data is None or data.empty:
+            continue
+        for nse, yf_sym in zip(part_nse, part_yf):
+            try:
+                if isinstance(data.columns, pd.MultiIndex):
+                    if yf_sym not in data.columns.get_level_values(0):
+                        continue
+                    df = data[yf_sym]
+                else:
+                    df = data
+                df = df.dropna(subset=["Close"])
+                yr = df[list(agg)].resample("YS").agg(agg).dropna(subset=["Close"])
+                if len(yr) < Y12_MIN_YEARS:
+                    continue
+                seen += 1
+                year = max(year, int(yr.index[-1].year))
+                n = len(yr)
+                cur = _y12_entry(yr, n - 1)
+                prev = _y12_entry(yr, n - 2) if n - 2 >= Y12_MIN_YEARS - 1 else None
+                if cur or prev:
+                    rows.append([nse, round(float(yr["Close"].iloc[-1]), 2), cur, prev])
+            except Exception as exc:
+                print(f"12M: {nse} fail ({exc})")
+    if not seen:
+        return None
+    print(f"12M: {seen} stock jaanche, {len(rows)} list mein")
+    return {
+        "tf": "12M",
+        "year": year,
+        "at": _local_now_naive().strftime("%Y-%m-%dT%H:%M"),
+        "seen": seen,
+        "rows": rows,
+    }
+
+
 def scan_live_daily(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, Any]]:
     """Bazaar chalte waqt: aaj ki 1D candle ABHI kis stock par band ke bahar hai.
 
@@ -2552,6 +2668,14 @@ def main() -> None:
                 except Exception as exc:
                     print(f"Live 1D: poora pass fail ({exc}); purani list rahegi.")
 
+            # 12M candle din mein ek baar, EOD par (1D ke saath).
+            y12 = None
+            if LIVE_TF in due_tfs:
+                try:
+                    y12 = scan_yearly(syms_nse, syms_yf)
+                except Exception as exc:
+                    print(f"12M: poora pass fail ({exc}); purani list rahegi.")
+
             write_feed(
                 outputs,
                 ALL_SCAN_ROWS,
@@ -2562,6 +2686,7 @@ def main() -> None:
                 late_eod=is_late_eod(),
                 days=sorted(RECENT_DAYS, reverse=True)[:DAY_CHIPS],
                 live=live,
+                y12=y12,
             )
 
     print("\nDone.")
