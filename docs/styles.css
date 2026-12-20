@@ -763,3 +763,7 @@ label.field input {
 .lede b { color: var(--text2); }
 
 .wt-note { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
+
+/* ---------- Scan tab ---------- */
+.sc-slider { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.wt-note a { color: var(--accent); font-weight: 600; }

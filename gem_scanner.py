@@ -197,6 +197,10 @@ MIN_BARS_SCAN = 80
 # band ke bahar close sirf uske andar ki halchal hai. Har jagah lagta hai:
 # HA close band ke bahar, RSI BB cross, squeeze-breakout, Breakout/Watch list.
 BREAK_CLEAR_BARS = 5
+SCAN_MIN4_FIELDS = (
+    "rsi_width", "price_width_pct", "rsi_width_ratio", "price_width_ratio",
+    "rsi_width_ratio_prev", "price_width_ratio_prev", "rsi_width_pctl", "price_width_pctl",
+)
 LOCAL_TIMEZONE = "Asia/Kolkata"
 MARKET_OPEN_OFFSET_MINUTES = 9 * 60 + 15
 
@@ -1533,6 +1537,17 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     out["ha_bb_lower"] = ha_bb_lower
     out["ha_above_bb"] = ha_above_bb.astype(int)
     out["ha_below_bb"] = ha_below_bb.astype(int)
+    # App ke Scan tab ke liye: HA close middle BB (price BB ki beech wali
+    # line) ke upar 1, neeche 2. Isme 5 candle wali shart nahi.
+    ha_mid = pd.Series(0, index=df.index, dtype=int)
+    ha_mid.loc[ha["HA_Close"].gt(price_basis)] = 1
+    ha_mid.loc[ha["HA_Close"].lt(price_basis)] = 2
+    out["ha_mid"] = ha_mid
+    # Scan tab ka slider: breakout wali candle par band khul chuki hoti hai,
+    # isliye "abhi kitna tight" ki jagah isi aur pichhli 3 candle mein sabse
+    # tight. Kram app ke saath bandha hai -- badlo to docs/scantab.js bhi.
+    for name in SCAN_MIN4_FIELDS:
+        out[name + "_min4"] = out[name].rolling(4, min_periods=1).min()
     # App ki Breakout screen: haal ke breakout ki list. Ye squeeze se chhani
     # hui NAHI hai -- chhanni app mein user khud lagata hai. Sirf aakhri row
     # mein bharti hai; feed wahi row padhti hai.
@@ -2067,6 +2082,8 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
         "psq": int(last.get("price_squeeze_now", 0)),
         "hab": int(last.get("ha_above_bb", 0)),
         "hbl": int(last.get("ha_below_bb", 0)),
+        "ham": int(last.get("ha_mid", 0)),
+        "m4": [_round_or_none(last.get(n + "_min4"), 3) for n in SCAN_MIN4_FIELDS],
         "ev": _events_or_none(last.get("bo_events")),
         "sb": _events_or_none(last.get("sb_event")),
         "wt": _events_or_none(last.get("wt_event")),

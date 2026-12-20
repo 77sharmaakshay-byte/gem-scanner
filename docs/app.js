@@ -15,6 +15,7 @@
   var LS_SX = 'sba.sx';
   var LS_UI = 'sba.ui';
   var LS_WT = 'sba.wt';
+  var LS_SC = 'sba.sc';
 
   var st = {
     feed: null,
@@ -32,6 +33,9 @@
     // Squeeze/Breakout ke control khule hain ya simte hue.
     ui: { sq: true, bo: true },
     // Stocks to watch: weekly ya daily, kaun sa squeeze, kis taraf.
+    // Scan tab: TF, Buy/Sell, HA close, squeeze aur har band ka slider.
+    sc: { tf: '1D', side: 'buy', ha: 'upper', sq: 'price',
+          price: { scale: 'rel', top: null }, rsi: { scale: 'rel', top: null } },
     wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1 },
     runNote: '',
     loadError: ''
@@ -352,6 +356,7 @@
     else if (page === 'filter') html = V.filter(st);
     else if (page === 'settings') html = Scan.view();
     else if (page === 'watch') html = V.watch(st);
+    else if (page === 'scan') html = V.scan(st);
     else if (page === 'stock') html = V.stock(st, r.parts[1] || '', r.parts[2] || '');
     else html = V.feed(st);
 
@@ -396,7 +401,7 @@
       }
     });
 
-    var tab = page === 'stock' ? 'search' : (page === 'filter' || page === 'settings') ? '' : page === 'watch' ? 'feed' : page;
+    var tab = page === 'scan' ? 'scan' : page === 'feed' ? 'feed' : (page === 'filter' || page === 'settings') ? '' : page === 'stock' ? 'scan' : 'feed';
     Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) {
       if (a.getAttribute('data-tab') === tab) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -467,6 +472,20 @@
     }
 
     if (act === 'hint-off') { Shell.hintOff(); render(); return; }
+    if (act === 'sc-tf' || act === 'sc-side' || act === 'sc-ha' || act === 'sc-sq') {
+      st.sc[act.slice(3)] = val;
+      if (act === 'sc-tf') { st.sc.price.top = null; st.sc.rsi.top = null; }
+      writeJSON(LS_SC, st.sc);
+      render();
+      return;
+    }
+    if (act === 'sc-scale') {
+      var bd = el.getAttribute('data-b');
+      if (st.sc[bd]) { st.sc[bd].scale = val; st.sc[bd].top = null; }
+      writeJSON(LS_SC, st.sc);
+      render();
+      return;
+    }
     if (act === 'wt-tf' || act === 'wt-sq' || act === 'wt-side' || act === 'wt-yr' || act === 'wt-m' || act === 'wt-hi') {
       var key = act.slice(3);
       st.wt[key] = key === 'hi' ? +val : val;
@@ -573,6 +592,15 @@
       if (qNote) qNote.textContent = V.searchNote(st, found);
       return;
     }
+    if (ev.target && ev.target.getAttribute('data-act') === 'sc-range') {
+      var b = ev.target.getAttribute('data-b');
+      if (st.sc[b]) st.sc[b].top = Math.round(parseFloat(ev.target.value));
+      // Poora daayein = sab (TF badalne par bhi "sab" hi rahe).
+      if (+ev.target.value >= +ev.target.max) st.sc[b].top = null;
+      writeJSON(LS_SC, st.sc);
+      V.scanPatch(st);
+      return;
+    }
     if (ev.target && ev.target.getAttribute('data-act') === 'wt-range') {
       st.wt.cut = parseFloat(ev.target.value);
       writeJSON(LS_WT, st.wt);
@@ -662,6 +690,20 @@
     if (Array.isArray(savedSx.recent)) {
       st.sx.recent = savedSx.recent.filter(function (s) { return typeof s === 'string'; }).slice(0, 8);
     }
+  }
+
+  var savedSc = readJSON(LS_SC, null);
+  if (savedSc && typeof savedSc === 'object') {
+    if (typeof savedSc.tf === 'string') st.sc.tf = savedSc.tf;
+    if (['buy', 'sell'].indexOf(savedSc.side) >= 0) st.sc.side = savedSc.side;
+    if (['upper', 'mid', 'none'].indexOf(savedSc.ha) >= 0) st.sc.ha = savedSc.ha;
+    if (['price', 'rsi', 'both'].indexOf(savedSc.sq) >= 0) st.sc.sq = savedSc.sq;
+    ['price', 'rsi'].forEach(function (b) {
+      var o = savedSc[b];
+      if (!o || typeof o !== 'object') return;
+      if (['best', 'abs', 'pctl', 'rel'].indexOf(o.scale) >= 0) st.sc[b].scale = o.scale;
+      if (typeof o.top === 'number' && o.top > 0) st.sc[b].top = o.top;
+    });
   }
 
   var savedWt = readJSON(LS_WT, null);
