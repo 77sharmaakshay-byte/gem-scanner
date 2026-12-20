@@ -541,7 +541,7 @@
       st.bo[k] = (k === 'bars' || k === 'day') ? parseInt(val, 10)
         : k === 'span' ? val === '1' : val;
       // Bade TF se chhote par lautne par phir din se chhano.
-      if (k === 'tf' && ['2D', '3D', '1W', '1M', '6M'].indexOf(val) < 0) st.bo.when = 'day';
+      if (k === 'tf' && ['2D', '3D', '1W', '2W', '3W', '1M', '6M', '12M'].indexOf(val) < 0) st.bo.when = 'day';
       writeJSON(LS_BO, st.bo); render();
     }
     else if (act === 'f-setup') {

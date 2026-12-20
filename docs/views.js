@@ -36,9 +36,9 @@
   var APP_SETUPS = ['RSI_Band_Absolute', 'Price_Band_Absolute'];
 
   var TF_ORDER = ['5m', '15m', '30m', '45m', '1H', '75m', '90m', '2H', '150m',
-    '3H', '4H', '1D', '2D', '3D', '1W', '1M', '6M'];
+    '3H', '4H', '1D', '2D', '3D', '1W', '2W', '3W', '1M', '6M', '12M'];
   var INTRADAY = ['5m', '15m', '30m', '45m', '1H', '75m', '90m', '2H', '150m', '3H', '4H'];
-  var HIGHER = ['1D', '2D', '3D', '1W', '1M', '6M'];
+  var HIGHER = ['1D', '2D', '3D', '1W', '2W', '3W', '1M', '6M', '12M'];
 
   // 'rsi' tightness ko RELATIVE naapta hai -- width apne 20-bar low se
   // kitni guna. Isme do stock jinki band 12 aur 24 chaudi hai, dono 1.00x

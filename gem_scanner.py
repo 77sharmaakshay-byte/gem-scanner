@@ -191,6 +191,15 @@ CHECK_DATA_FRESHNESS = True
 REJECT_STALE_DATA = False
 DOWNLOAD_DELAY = 0.20
 MIN_BARS_SCAN = 80
+# 6M/12M par itni candle hoti hi nahi (Yahoo monthly ~1996-2005 se: 6M ~40-60,
+# 12M ~20-30). Inke liye sirf Price BB(20) jitni chahiye; RSI band / 100-candle
+# pctl jaise lambe hisaab jahan data kam hai wahan khaali rehte hain.
+LONG_TFS = ("6M", "12M")
+LONG_TF_MIN_BARS = PRICE_BB_LENGTH + 2
+
+
+def min_bars_for(tf: Optional[str]) -> int:
+    return LONG_TF_MIN_BARS if tf in LONG_TFS else MIN_BARS_SCAN
 # "Mother candle" se bachav: breakout tabhi gina jaata hai jab us candle ka
 # asli high pichhli itni candles ke high se upar (ya barabar) ho -- sell mein
 # low unke low se neeche. Warna bada pichhla candle upar latka rehta hai aur
@@ -239,7 +248,7 @@ FRESHNESS_THRESHOLDS: Dict[str, Tuple[int, int]] = {
 
 INTRADAY_TIMEFRAMES = ["15m", "30m", "45m", "1H", "75m", "2H", "150m", "3H", "4H"]
 HIGHER_TIMEFRAMES = ["1D", "2D", "3D"]
-NEW_PATTERN_TIMEFRAMES = ["1D", "2D", "3D", "1W", "1M", "6M"]
+NEW_PATTERN_TIMEFRAMES = ["1D", "2D", "3D", "1W", "2W", "3W", "1M", "6M", "12M"]
 
 TIMEFRAMES: Dict[str, Dict[str, Any]] = {
     "5m": {"interval": "5m", "scan_period": "60d", "resample": None, "tf_days": 5 / 1440},
@@ -269,6 +278,7 @@ TIMEFRAMES: Dict[str, Dict[str, Any]] = {
     "4W": {"interval": "1wk", "scan_period": "max", "resample": "4W-MON", "tf_days": 28},
     "1M": {"interval": "1mo", "scan_period": "max", "resample": None, "tf_days": 30},
     "6M": {"interval": "1mo", "scan_period": "max", "resample": "6MO", "tf_days": 180},
+    "12M": {"interval": "1mo", "scan_period": "max", "resample": "12MO", "tf_days": 365},
 }
 
 SCAN_TIMEFRAMES = INTRADAY_TIMEFRAMES + HIGHER_TIMEFRAMES
@@ -836,10 +846,11 @@ def get_master_trading_calendar() -> pd.DatetimeIndex:
 
 def _trading_day_group_size(rule: str) -> Optional[int]:
     r = str(rule).strip().upper()
+    # Sirf "nD" trading-din ke group hain. "6MO"/"12MO" mahine hain (calendar
+    # wale group, _calendar_groups) -- pehle "6MO" ko 6 trading din samjha
+    # jaata tha.
     if r.endswith("D"):
         suffix_len = 1
-    elif r.endswith("MO"):
-        suffix_len = 2
     else:
         return None
     try:
@@ -847,6 +858,29 @@ def _trading_day_group_size(rule: str) -> Optional[int]:
     except ValueError:
         return None
     return count if count > 1 else None
+
+
+def _calendar_groups(index: pd.Index, rule: str):
+    idx = pd.DatetimeIndex(index)
+    naive = idx.tz_localize(None) if idx.tz is not None else idx
+    day = naive.normalize()
+    if rule in ("2W-MON", "3W-MON", "4W-MON"):
+        n = int(rule[0])
+        anchor = pd.Timestamp("1970-01-05")
+        monday = day - pd.to_timedelta(day.dayofweek, unit="D")
+        k = ((monday - anchor).days // (7 * n)).to_numpy()
+        starts = anchor + pd.to_timedelta(k * 7 * n, unit="D")
+        return k, pd.Series(starts, index=index)
+    if rule in ("6MO", "12MO"):
+        half = (day.month.to_numpy() - 1) // 6
+        if rule == "6MO":
+            k = day.year.to_numpy() * 2 + half
+            starts = pd.to_datetime({"year": day.year, "month": half * 6 + 1, "day": 1})
+        else:
+            k = day.year.to_numpy()
+            starts = pd.to_datetime({"year": day.year, "month": 1, "day": 1})
+        return k, pd.Series(pd.DatetimeIndex(starts), index=index)
+    return None
 
 
 def _resample_ohlcv(df: pd.DataFrame, rule: Optional[str]) -> pd.DataFrame:
@@ -864,6 +898,16 @@ def _resample_ohlcv(df: pd.DataFrame, rule: Optional[str]) -> pd.DataFrame:
         "Close": "last",
         "Volume": "sum",
     }
+
+    cal = _calendar_groups(work.index, rule)
+    if cal is not None:
+        # 2W/3W: Monday se n hafte (anchor 5 Jan 1970); 6M: Jan-Jun / Jul-Dec;
+        # 12M: Jan-Dec. Label = period ka pehla din, jaise TradingView/1M.
+        keys, starts = cal
+        resampled = work.groupby(keys).agg(agg)
+        resampled.index = pd.DatetimeIndex(starts.groupby(keys).first().to_numpy())
+        resampled["_group_size"] = work.groupby(keys).size().to_numpy()
+        return resampled.dropna(subset=["Close"])
 
     trading_days = _trading_day_group_size(rule)
     if trading_days:
@@ -1003,8 +1047,11 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         MACD_SLOW + MACD_SIGNAL,
         VORTEX_LENGTH,
     ) + 5
+    if tf in LONG_TFS:
+        min_bars = LONG_TF_MIN_BARS
     if len(df) < min_bars:
         return pd.DataFrame(index=df.index)
+    pctl_minp = 20 if tf in LONG_TFS else 60
 
     open_ = df["Open"].astype(float)
     high = df["High"].astype(float)
@@ -1038,12 +1085,12 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         .min().replace(0, np.nan)
     )
     price_width_pctl = (
-        price_width_pct.rolling(WIDTH_PCTL_BARS, min_periods=60).rank(pct=True) * 100
+        price_width_pct.rolling(WIDTH_PCTL_BARS, min_periods=pctl_minp).rank(pct=True) * 100
     )
     # Is stock ki apni sabse patli band pichhle 100 candle mein -- "abhi 7.99%,
     # par yeh 4.53% tak jaa chuki hai" wala sandarbh, warna 7.99% apne aap
     # mein tight lagta hai jabki hai nahi.
-    price_width_low = price_width_pct.rolling(WIDTH_PCTL_BARS, min_periods=60).min()
+    price_width_low = price_width_pct.rolling(WIDTH_PCTL_BARS, min_periods=pctl_minp).min()
     # Price band ka apna "kitni candle pehle squeeze tha" -- RSI wale se alag,
     # warna app ke Price BB tab par RSI ka number dikhta hai.
     price_squeeze_base = price_width_ratio.le(RSI_CROSS_SQUEEZE_LOCALMIN_TOL).fillna(False)
@@ -1128,8 +1175,8 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         rsi_width.shift(1).rolling(RSI_CROSS_SQUEEZE_LOCALMIN_BARS, min_periods=10)
         .min().replace(0, np.nan)
     )
-    rsi_width_pctl = rsi_width.rolling(WIDTH_PCTL_BARS, min_periods=60).rank(pct=True) * 100
-    rsi_width_low = rsi_width.rolling(WIDTH_PCTL_BARS, min_periods=60).min()
+    rsi_width_pctl = rsi_width.rolling(WIDTH_PCTL_BARS, min_periods=pctl_minp).rank(pct=True) * 100
+    rsi_width_low = rsi_width.rolling(WIDTH_PCTL_BARS, min_periods=pctl_minp).min()
     rsi_change = rsi.diff().abs()
     rsi_atr = rsi_change.rolling(RSI_BB_LENGTH, min_periods=RSI_BB_LENGTH).mean() * 1.5
     rsi_kc_upper = rsi_basis + rsi_atr
@@ -2095,6 +2142,8 @@ def _row_running(tf: str, last: pd.Series) -> int:
         end = day + pd.offsets.MonthBegin(1)
     elif tf == "6M":
         end = day + pd.DateOffset(months=6)
+    elif tf == "12M":
+        end = day + pd.DateOffset(months=12)
     else:
         # Hafte wale TF: aakhri hafte ka Friday 3:30 (Sat-Sun bazaar band).
         days = float(TIMEFRAMES.get(tf, {}).get("tf_days", 1))
@@ -2459,7 +2508,7 @@ def run_scanner(
             for tf in tf_list:
                 try:
                     df = _resample_ohlcv(raw, TIMEFRAMES[tf]["resample"])
-                    if len(df) < MIN_BARS_SCAN:
+                    if len(df) < min_bars_for(tf):
                         continue
 
                     ok, stale = passes_freshness(df, tf)
@@ -2582,7 +2631,7 @@ def scan_rsi_cross_setup(
             for tf in tf_list:
                 try:
                     df = _resample_ohlcv(raw, TIMEFRAMES[tf]["resample"])
-                    if len(df) < MIN_BARS_SCAN:
+                    if len(df) < min_bars_for(tf):
                         continue
 
                     sig = compute_scan_frame(df, tf)
@@ -2640,10 +2689,10 @@ def scan_mid_bb_setup(syms_nse: List[str], syms_yf: List[str]) -> pd.DataFrame:
             for tf in tf_list:
                 try:
                     df = _resample_ohlcv(raw, TIMEFRAMES[tf]["resample"])
-                    if len(df) < MIN_BARS_SCAN:
+                    if len(df) < min_bars_for(tf):
                         continue
 
-                    sig = compute_scan_frame(df)
+                    sig = compute_scan_frame(df, tf)
                     if sig.empty:
                         continue
 

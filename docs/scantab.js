@@ -164,8 +164,13 @@
       var e = new Date(d.getFullYear(), d.getMonth() + 1, 0);
       return e.getDate() + ' ' + MON[e.getMonth()];
     }
-    if (r.tf === '1W') {
-      var f = new Date(d.getTime() + 4 * 86400000);
+    if (r.tf === '6M' || r.tf === '12M') {
+      var e6 = new Date(d.getFullYear(), d.getMonth() + (r.tf === '6M' ? 6 : 12), 0);
+      return e6.getDate() + ' ' + MON[e6.getMonth()] + (r.tf === '12M' ? ' ' + e6.getFullYear() : '');
+    }
+    var wk = { '1W': 4, '2W': 11, '3W': 18 }[r.tf];
+    if (wk != null) {
+      var f = new Date(d.getTime() + wk * 86400000);
       return f.getDate() + ' ' + MON[f.getMonth()];
     }
     if (r.tf === '1D') return 'aaj 3:30';

@@ -15,7 +15,7 @@
 
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // In frame par ek candle kai din ki hai -- "aaj/kal" ki jagah candle ginte hain.
-  var BIG = ['2D', '3D', '1W', '1M', '6M'];
+  var BIG = ['2D', '3D', '1W', '2W', '3W', '1M', '6M', '12M'];
 
   function iso(n) {
     var s = String(n);

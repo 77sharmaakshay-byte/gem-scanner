@@ -329,7 +329,7 @@
   var BO_SCALES = SCALES.map(function (x) {
     return { id: x.id, name: x.name };
   }).concat([{ id: 'pre', name: 'todne se pehle' }]);
-  var BIG_TFS = ['2D', '3D', '1W', '1M', '6M'];
+  var BIG_TFS = ['2D', '3D', '1W', '2W', '3W', '1M', '6M', '12M'];
   var BO_BANDS = BANDS.filter(function (x) { return x.id !== 'mid'; });
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -541,7 +541,7 @@
       return '<p class="empty">1D ki aaj ki pakki closing 3:30 ke baad aayegi. ' +
         'Abhi kaun band ke bahar chal raha hai, uske liye upar "Abhi · closing baaki" chuno.</p>';
     }
-    if (b.when === 'day' && !res.all && ['2D', '3D', '1W', '1M', '6M'].indexOf(b.tf) >= 0) {
+    if (b.when === 'day' && !res.all && ['2D', '3D', '1W', '2W', '3W', '1M', '6M', '12M'].indexOf(b.tf) >= 0) {
       return '<p class="empty">' + esc(b.tf) + ' par din nahi chalta -- wahan ek candle hi kai din ki hai. ' +
         'Upar "Candle" chuno.</p>';
     }
