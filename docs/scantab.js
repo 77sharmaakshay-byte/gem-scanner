@@ -123,6 +123,50 @@
     return bits.join(' · ');
   }
 
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function ymd(n) {
+    var t = String(n);
+    return (+t.slice(6, 8)) + ' ' + MON[+t.slice(4, 6) - 1];
+  }
+
+  // Candle kab band hogi -- row ke ts (candle ki shuruaat) se.
+  function closesAt(r) {
+    var d = new Date(String(r.ts).slice(0, 10) + 'T00:00:00');
+    if (isNaN(d)) return '';
+    if (r.tf === '1M') {
+      var e = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+      return e.getDate() + ' ' + MON[e.getMonth()];
+    }
+    if (r.tf === '1W') {
+      var f = new Date(d.getTime() + 4 * 86400000);
+      return f.getDate() + ' ' + MON[f.getMonth()];
+    }
+    if (r.tf === '1D') return 'aaj 3:30';
+    return '';
+  }
+
+  // [run, ph, pl, hi_toda, lo_toda] + pd [up, dn] -- chalti/band candle aur
+  // pichhli candle ka high/low kab toda.
+  function candleLines(r, buy) {
+    var pc = Array.isArray(r.pc) ? r.pc : null;
+    if (!pc) return '';
+    var out = '';
+    var at = closesAt(r);
+    out += pc[0]
+      ? '<span class="meta hold">Candle abhi chal rahi · closing ' + (at ? at + ' ko' : 'baaki') + '</span>'
+      : '<span class="meta">Candle band ho chuki</span>';
+    var lvl = buy ? pc[1] : pc[2];
+    var hit = buy ? pc[3] : pc[4];
+    var day = Array.isArray(r.pd) ? r.pd[buy ? 0 : 1] : 0;
+    if (lvl != null) {
+      out += hit
+        ? '<span class="meta ' + (buy ? 'ok' : 'ok dn') + '">Pichhli candle ka ' + (buy ? 'high ' : 'low ') + num(lvl) + ' toda' +
+            (day ? ' · ' + ymd(day) + ' ko' : '') + '</span>'
+        : '<span class="meta">Pichhli candle ka ' + (buy ? 'high ' : 'low ') + num(lvl) + ' abhi nahi toda</span>';
+    }
+    return out;
+  }
+
   function list(st, res) {
     var c = st.sc;
     if (res.haMissing) {
@@ -146,7 +190,8 @@
         '<span class="grow">' +
           '<span class="name">' + esc(r.sym) + ' ' + V.sideTag(buy ? 'BUY' : 'SELL') + tags + '</span>' +
           (ha ? '<span class="meta">' + esc(ha) + '</span>' : '') + lines +
-          (sub ? '<span class="meta ' + (buy ? 'ok' : 'ok dn') + '">' + esc(sub) + '</span>' : '') +
+          (sub ? '<span class="meta">' + esc(sub) + '</span>' : '') +
+          candleLines(r, buy) +
         '</span>' +
         '<span class="right"><span class="big num">' + num(r.close) + '</span>' +
         '<span class="tfpill">' + esc(r.tf) + '</span></span>' +

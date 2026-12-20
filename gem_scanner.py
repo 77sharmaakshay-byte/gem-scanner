@@ -1543,6 +1543,8 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
     ha_mid.loc[ha["HA_Close"].gt(price_basis)] = 1
     ha_mid.loc[ha["HA_Close"].lt(price_basis)] = 2
     out["ha_mid"] = ha_mid
+    out["prev_high"] = high.shift(1)
+    out["prev_low"] = low.shift(1)
     # Scan tab ka slider: breakout wali candle par band khul chuki hoti hai,
     # isliye "abhi kitna tight" ki jagah isi aur pichhli 3 candle mein sabse
     # tight. Kram app ke saath bandha hai -- badlo to docs/scantab.js bhi.
@@ -2051,6 +2053,39 @@ def _events_or_none(value: Any) -> Optional[List[List[int]]]:
     return got if isinstance(got, list) else None
 
 
+def _row_running(tf: str, last: pd.Series) -> int:
+    """Aakhri candle abhi chal rahi hai (1) ya band ho chuki (0).
+
+    bar_status 1W/1M par galat bolta hai -- December ki monthly candle ki
+    taareekh 1 Dec hai, jo aaj se pehle hai, to wo use CLOSED keh deta hai.
+    Yahan candle ke KHATAM hone ka waqt nikalte hain."""
+    try:
+        ts = _to_local_naive(last.name)
+    except Exception:
+        return 0
+    now = _local_now_naive()
+    if tf in INTRADAY_TIMEFRAMES:
+        return int(now < ts)  # intraday index = candle ka end-time
+    gs = last.get("_group_size")
+    rule = TIMEFRAMES.get(tf, {}).get("resample") or ""
+    want = _trading_day_group_size(rule) if rule else None
+    if want and gs is not None and pd.notna(gs):
+        return int(gs < want)
+    close_t = pd.Timedelta(hours=15, minutes=30)
+    day = ts.normalize()
+    if tf == "1D":
+        return int(now < day + close_t)
+    if tf == "1M":
+        end = day + pd.offsets.MonthBegin(1)
+    elif tf == "6M":
+        end = day + pd.DateOffset(months=6)
+    else:
+        # Hafte wale TF: aakhri hafte ka Friday 3:30 (Sat-Sun bazaar band).
+        days = float(TIMEFRAMES.get(tf, {}).get("tf_days", 1))
+        end = day + pd.Timedelta(days=max(0.0, days - 3)) + close_t
+    return int(now < end)
+
+
 def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
     """App ke squeeze funnel ke liye ek chhota row.
 
@@ -2084,6 +2119,17 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
         "hbl": int(last.get("ha_below_bb", 0)),
         "ham": int(last.get("ha_mid", 0)),
         "m4": [_round_or_none(last.get(n + "_min4"), 3) for n in SCAN_MIN4_FIELDS],
+        # Candle chal rahi hai? Pichhli candle ka high/low, aur is candle ne
+        # unhe toda ya nahi: [run, ph, pl, hi_toda, lo_toda]. Kis din toda,
+        # wo add_break_dates "pd" mein daalta hai (din wale TF par).
+        "pc": [
+            _row_running(tf, last),
+            _round_or_none(last.get("prev_high"), 2),
+            _round_or_none(last.get("prev_low"), 2),
+            int(pd.notna(last.get("prev_high")) and float(last.get("High", np.nan)) >= float(last.get("prev_high"))),
+            int(pd.notna(last.get("prev_low")) and float(last.get("Low", np.nan)) <= float(last.get("prev_low"))),
+        ],
+        "pd": None,
         "ev": _events_or_none(last.get("bo_events")),
         "sb": _events_or_none(last.get("sb_event")),
         "wt": _events_or_none(last.get("wt_event")),
@@ -2209,6 +2255,53 @@ def scan_yearly(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, A
         "seen": seen,
         "rows": rows,
     }
+
+
+def add_break_dates(rows: List[Dict[str, Any]], syms_nse: List[str], syms_yf: List[str]) -> None:
+    """Din wale TF (1D se upar) ke rows mein "pd" = [up, dn]: chalti candle
+    mein PEHLI baar pichhli candle ka high (dn mein low) kis din toota,
+    YYYYMMDD, warna 0. Monthly candle ka high 4 Dec ko toota -- yeh monthly
+    data se nahi dikhta, isliye daily data alag se. Koi alert nahi."""
+    want = [r for r in rows if r.get("tf") not in INTRADAY_TIMEFRAMES and r.get("pc")
+            and (r["pc"][3] or r["pc"][4])]
+    if not want:
+        return
+    yf_of = dict(zip(syms_nse, syms_yf))
+    need = sorted({r["sym"] for r in want if r["sym"] in yf_of})
+    daily: Dict[str, pd.DataFrame] = {}
+    for start in range(0, len(need), LIVE_BATCH):
+        part = need[start:start + LIVE_BATCH]
+        try:
+            data = yf.download([yf_of[s] for s in part], interval="1d", period="1y", progress=False,
+                               auto_adjust=False, actions=False, threads=True, group_by="ticker")
+        except Exception as exc:
+            print(f"Break dates: batch {start} fail ({exc})")
+            continue
+        if data is None or data.empty:
+            continue
+        for s in part:
+            try:
+                df = data[yf_of[s]] if isinstance(data.columns, pd.MultiIndex) else data
+                df = df.dropna(subset=["Close"])
+                if df.index.tz is not None:
+                    df.index = df.index.tz_convert(LOCAL_TIMEZONE).tz_localize(None)
+                daily[s] = df
+            except Exception:
+                continue
+    for r in want:
+        df = daily.get(r["sym"])
+        if df is None or df.empty:
+            continue
+        try:
+            start = pd.Timestamp(r["ts"]).normalize()
+            span = df[df.index.normalize() >= start]
+            ph, pl = r["pc"][1], r["pc"][2]
+            up = span.index[span["High"].ge(ph)] if ph is not None and r["pc"][3] else []
+            dn = span.index[span["Low"].le(pl)] if pl is not None and r["pc"][4] else []
+            r["pd"] = [int(up[0].strftime("%Y%m%d")) if len(up) else 0,
+                       int(dn[0].strftime("%Y%m%d")) if len(dn) else 0]
+        except Exception:
+            continue
 
 
 def scan_live_daily(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, Any]]:
@@ -2684,6 +2777,11 @@ def main() -> None:
                     live = scan_live_daily(syms_nse, syms_yf)
                 except Exception as exc:
                     print(f"Live 1D: poora pass fail ({exc}); purani list rahegi.")
+
+            try:
+                add_break_dates(ALL_SCAN_ROWS, syms_nse, syms_yf)
+            except Exception as exc:
+                print(f"Break dates fail ({exc})")
 
             # 12M candle din mein ek baar, EOD par (1D ke saath).
             y12 = None

@@ -66,6 +66,8 @@ UNIVERSE_COLS = [
     "hbl",
     "ham",
     "m4",
+    "pc",
+    "pd",
     "ev",
     "sb",
     "wt",
