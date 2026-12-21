@@ -105,39 +105,31 @@
 
   var RULES =
     '<details class="panel ict-how"><summary>Niyam: entry, stop, exit aur kab karna hai</summary>' +
-    '<p><b>Timeframe:</b> 1D (daily candle). Sirf BUY. Sell side backtest mein fail hua, isliye yahan nahi hai.</p>' +
+    '<p><b>Timeframe:</b> 1D (daily candle). Sirf BUY. ICT ke 24 concept jaanche the; ye sabse achha nikla, isliye sirf yahi hai.</p>' +
     '<p><b>Kab karna hai:</b> list har din 3:35 PM ke baad banti hai, band ho chuki candle se. Shaam ko dekho, ' +
       'agle din subah bazaar khulne se pehle limit order (GTT) lagao. Order jitne din valid likha hai utne din rakho, phir hata do.</p>' +
     '<p><b>2022 model:</b> 20 din ka low toot kar usi din wapas upar band hua, 2–6 din baad bhaav pichhle high ke upar band hua aur gap chhoda. ' +
       'Entry = gap ka upari kinara. Stop = sweep ka low. Target = jitna stop door, utna upar (1R). 10 candle mein kuch na ho to close par niklo. Order 5 din valid.</p>' +
-    '<p><b>FVG:</b> tez hari candle ke baad gap, stock 200 SMA ke upar. Entry = gap ka beech. Stop nahi. ' +
-      'Exit = +1 ATR ka target, warna 5vi candle ke close par. Order 5 din valid.</p>' +
-    '<p><b>Order block:</b> 20 din ka high zor se toota, stock 200 SMA ke upar. Entry = usse pehle ki aakhri laal candle ka open. Stop nahi. ' +
-      'Exit = +1 ATR ka target, warna 5vi candle ke close par. Order 10 din valid.</p>' +
-    '<p><b>Dhyan:</b> jis din order bhare, us din target mat gino; target agle din se. FVG aur order block mein stop nahi hai, ' +
-      'to 5 din ka niyam hi bachaav hai -- use mat todo.</p>' +
-    '<p><b>Backtest (217 F&O stock, 2023–26, kharcha kaat kar):</b> 2022 model lagbhag +0.5% per trade, 54% jeet, stop median 7%; ' +
-      'FVG aur order block lagbhag +0.45%, 65% jeet, sabse bura trade −20 se −25%. Kinara patla hai aur 2023 ke baad ghat raha hai. ' +
+    '<p><b>Dhyan:</b> jis din order bhare, us din target mat gino; target agle din se. Stop door hota hai (median 7%), ' +
+      'isliye paisa utna hi lagao jitna stop lagne par sehna theek lage.</p>' +
+    '<p><b>Backtest (217 F&O stock, 2023–26, kharcha kaat kar):</b> lagbhag +0.5% per trade, 54% jeet, ' +
+      'jeet par +4.7% aur haar par −3.9%, mahine mein lagbhag 10 trade. 14 mein se 13 saal munafe mein. Kinara patla hai aur 2023 ke baad ghat raha hai. ' +
       'Ye backtest ka nateeja hai, salah ya guarantee nahi.</p>' +
     '</details>';
 
   function view(st) {
     var f = st.ict;
     var c = st.ic;
-    var html = '<p class="lede"><b>ICT setup · 1D · sirf BUY.</b> Har card par entry, stop aur target likha hai.</p>';
+    var html = '<p class="lede"><b>ICT 2022 model · 1D · sirf BUY.</b> Har card par entry, stop aur target likha hai.</p>';
     if (!f || !Array.isArray(f.rows)) {
       return html + RULES + '<div class="group"><p class="empty">Pehli list agle EOD scan (3:35 PM) ke baad aayegi.</p></div><div class="spacer"></div>';
     }
     var all = rowsOf(st);
     var cnt = { '*': all.length };
     all.forEach(function (r) { cnt[r.kind] = (cnt[r.kind] || 0) + 1; });
-    html += '<div class="chips scroll">' + KINDS.map(function (k) {
-      return '<button type="button" class="chip" data-act="ic-kind" data-v="' + k.id + '" aria-pressed="' + (c.kind === k.id) + '">' +
-        esc(k.name) + ' <span class="c">' + (cnt[k.id] || 0) + '</span></button>';
-    }).join('') + '</div>';
     html += RULES;
 
-    var rows = all.filter(function (r) { return c.kind === '*' || r.kind === c.kind; });
+    var rows = all.filter(function (r) { return r.kind === 'M22'; });
     function near(a, b) { return Math.abs(pct(a.px, a.entry)) - Math.abs(pct(b.px, b.entry)); }
     var todo = rows.filter(function (r) { return r.state === 0; }).sort(near);
     var open = rows.filter(function (r) { return r.state === 1; }).sort(function (a, b) { return a.left - b.left; });

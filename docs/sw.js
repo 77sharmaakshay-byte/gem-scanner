@@ -1,20 +1,20 @@
 /* Scan by Akshay -- service worker.
    Shell cache se chalta hai (app turant khulta hai), feed hamesha network
    se pehle try hoti hai aur fail hone par cache se aati hai. */
-var CACHE = 'sba-v40';
+var CACHE = 'sba-v41';
 var SHELL = [
   './',
   'index.html',
-  'styles.css?v=40',
-  'shell.js?v=40',
-  'app.js?v=40',
-  'views.js?v=40',
-  'screens.js?v=40',
-  'stock.js?v=40',
-  'watch.js?v=40',
-  'scantab.js?v=40',
-  'ict.js?v=40',
-  'scan.js?v=40',
+  'styles.css?v=41',
+  'shell.js?v=41',
+  'app.js?v=41',
+  'views.js?v=41',
+  'screens.js?v=41',
+  'stock.js?v=41',
+  'watch.js?v=41',
+  'scantab.js?v=41',
+  'ict.js?v=41',
+  'scan.js?v=41',
   'manifest.webmanifest',
   'icon.svg'
 ];

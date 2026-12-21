@@ -32,6 +32,9 @@ ICT_COLS = [
 # state: 0 = order lagana hai (abhi bhara nahi), 1 = trade chal raha, 2 = band
 # left : state 0 -> order kitni candle aur valid; state 1 -> kitni candle baaki
 # why  : 'T' target, 'S' stop, 'W' samay poora
+# App mein sirf sabse achha setup jaata hai (user ka faisla, 21 Dec 2026).
+# FVG aur OB ka code rakha hai; wapas chahiye to yahan naam jod do.
+ICT_KINDS = ("M22",)
 ICT_MIN_BARS = 230
 ICT_LOOK = 22          # itni pichhli candle tak ke signal dekho
 ICT_DONE_KEEP = 5      # band hue trade itni candle tak list mein
@@ -146,6 +149,8 @@ def ict_rows(sym: str, df: pd.DataFrame) -> List[List[Any]]:
     busy_till: Dict[str, int] = {}
     for ev in _signals(O, H, L, C, atr, sma200, pmin20, pmax20, mid60, n - ICT_LOOK):
         kind = ev["kind"]
+        if kind not in ICT_KINDS:
+            continue
         # Ek setup par ek hi trade: pichhla bharne ke 5 candle ke andar naya nahi.
         if ev["s"] - busy_till.get(kind, -99) < 5:
             continue
