@@ -36,6 +36,8 @@
     // Scan tab: TF, Buy/Sell, HA close, squeeze aur har band ka slider.
     sc: { tf: '1D', side: 'buy', ha: 'upper', sq: 'price', rx: 'all', rc: 'cross',
           price: { scale: 'rel', top: null }, rsi: { scale: 'rel', top: null } },
+    // ICT tab: kaun sa setup.
+    ic: { kind: '*' },
     wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1 },
     runNote: '',
     loadError: ''
@@ -136,6 +138,7 @@
     st.days = Array.isArray(feed.days) ? feed.days : [];
     st.live = liveOf(feed, st.universe);
     st.y12 = feed.y12 && Array.isArray(feed.y12.rows) ? feed.y12 : null;
+    st.ict = feed.ict && Array.isArray(feed.ict.rows) ? feed.ict : null;
     st.allAlerts = toObjects(feed.alerts).concat(absoluteRows(st.universe));
 
     var seen = {};
@@ -357,6 +360,7 @@
     else if (page === 'settings') html = Scan.view();
     else if (page === 'watch') html = V.watch(st);
     else if (page === 'scan') html = V.scan(st);
+    else if (page === 'ict') html = V.ict(st);
     else if (page === 'stock') html = V.stock(st, r.parts[1] || '', r.parts[2] || '');
     else html = V.feed(st);
 
@@ -401,7 +405,7 @@
       }
     });
 
-    var tab = page === 'scan' ? 'scan' : page === 'feed' ? 'feed' : (page === 'filter' || page === 'settings') ? '' : page === 'stock' ? 'scan' : 'feed';
+    var tab = page === 'scan' ? 'scan' : page === 'ict' ? 'ict' : page === 'feed' ? 'feed' : (page === 'filter' || page === 'settings') ? '' : page === 'stock' ? 'scan' : 'feed';
     Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) {
       if (a.getAttribute('data-tab') === tab) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -489,6 +493,11 @@
       var bd = el.getAttribute('data-b');
       if (st.sc[bd]) { st.sc[bd].scale = val; st.sc[bd].top = null; }
       writeJSON(LS_SC, st.sc);
+      render();
+      return;
+    }
+    if (act === 'ic-kind') {
+      st.ic.kind = val;
       render();
       return;
     }

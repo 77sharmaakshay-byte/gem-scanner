@@ -767,3 +767,22 @@ label.field input {
 /* ---------- Scan tab ---------- */
 .sc-slider { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .wt-note a { color: var(--accent); font-weight: 600; }
+
+/* ---------- ICT tab ---------- */
+.row.ict .lv { display: flex; gap: 6px; margin-top: 8px; }
+.row.ict .lv > span { flex: 1 1 0; min-width: 0; padding: 7px 8px; border-radius: 10px; background: rgba(255, 255, 255, .05); }
+.row.ict .lv i { display: block; font-style: normal; font-size: 8.5px; font-weight: 700; letter-spacing: .6px; color: var(--mute); white-space: nowrap; }
+.row.ict .lv b { display: block; margin-top: 3px; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.row.ict .lv b.up { color: var(--buy); }
+.row.ict .lv b.dn { color: var(--sell); }
+.row.ict .lv b.no { color: var(--mute); font-weight: 500; }
+.row.ict { align-items: flex-start; }
+.row .small.up { color: var(--buy); font-weight: 700; font-size: 12px; }
+.row .small.dn { color: var(--sell); font-weight: 700; font-size: 12px; }
+.ict-how { margin: 12px 16px 0; }
+.ict-how summary { font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; list-style: none; }
+.ict-how summary::-webkit-details-marker { display: none; }
+.ict-how summary::after { content: ' +'; }
+.ict-how[open] summary::after { content: ' −'; }
+.ict-how p { margin: 10px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--mute); }
+.ict-how b { color: var(--text); font-weight: 600; }

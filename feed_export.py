@@ -226,6 +226,7 @@ def write_feed(
     days: Optional[Sequence[str]] = None,
     live: Optional[Dict[str, Any]] = None,
     y12: Optional[Dict[str, Any]] = None,
+    ict: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
     """Feed likho aur path return karo (ya None agar fail ho)."""
     scanned_sets = {
@@ -304,6 +305,8 @@ def write_feed(
         # nahi, purani rahe; {} = asli 1D scan ho gaya, list khaali.
         "live": (old.get("live") or {}) if live is None else live,
         "y12": (old.get("y12") or {}) if y12 is None else y12,
+        # ICT ke daily setup (ict_setups.py). None = is run ne nahi banaya.
+        "ict": (old.get("ict") or {}) if ict is None else ict,
         "alerts": {"cols": ALERT_COLS, "rows": alerts},
         "universe": {"cols": UNIVERSE_COLS, "rows": universe},
     }

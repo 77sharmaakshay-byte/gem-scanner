@@ -40,6 +40,7 @@ except Exception:
 
 from sheets_export_webapp import export_to_google_sheet, export_status_only
 from feed_export import write_feed
+from ict_setups import ICT_COLS, ict_rows
 
 warnings.filterwarnings("ignore")
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -2460,6 +2461,71 @@ def scan_live_daily(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[st
     }
 
 
+def scan_ict(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, Any]]:
+    """ICT ke teen daily setup (ict_setups.py) -- app ke ICT tab ke liye.
+
+    Sirf BAND ho chuki daily candle: 3:30 PM se pehle aaj ki chalti candle
+    hata di jaati hai. Koi alert nahi jaata, universe rows nahi chhuta."""
+    assert_yfinance()
+    if MAX_STOCKS:
+        syms_nse = syms_nse[:MAX_STOCKS]
+        syms_yf = syms_yf[:MAX_STOCKS]
+    now = _local_now_naive()
+    today = now.normalize()
+    closed_today = (now.hour, now.minute) >= (15, 30)
+    rows: List[List[Any]] = []
+    seen = 0
+    last_day = None
+    for start in range(0, len(syms_yf), LIVE_BATCH):
+        part_yf = syms_yf[start:start + LIVE_BATCH]
+        part_nse = syms_nse[start:start + LIVE_BATCH]
+        try:
+            data = yf.download(
+                part_yf, interval="1d", period="2y", progress=False,
+                auto_adjust=False, actions=False, threads=True, group_by="ticker",
+            )
+        except Exception as exc:
+            print(f"ICT: batch {start} download fail ({exc})")
+            continue
+        if data is None or data.empty:
+            continue
+        for nse, yf_sym in zip(part_nse, part_yf):
+            try:
+                if isinstance(data.columns, pd.MultiIndex):
+                    if yf_sym not in data.columns.get_level_values(0):
+                        continue
+                    df = data[yf_sym]
+                else:
+                    df = data
+                df = df.dropna(subset=["Close"])
+                if df.empty:
+                    continue
+                df = df.copy()
+                df.index = pd.DatetimeIndex([_to_local_naive(x).normalize() for x in df.index])
+                if not closed_today and df.index[-1] == today:
+                    df = df.iloc[:-1]
+                if df.empty:
+                    continue
+                seen += 1
+                if last_day is None or df.index[-1] > last_day:
+                    last_day = df.index[-1]
+                rows.extend(ict_rows(nse, df))
+            except Exception as exc:
+                print(f"ICT: {nse} chhoda ({exc})")
+    if not seen or last_day is None:
+        print("ICT: koi data nahi mila, purani list rahegi.")
+        return None
+    print(f"ICT: {seen} stock dekhe, {len(rows)} setup (order/chalte/haal mein band).")
+    return {
+        "tf": "1D",
+        "day": last_day.strftime("%Y-%m-%d"),
+        "at": now.strftime("%I:%M %p"),
+        "seen": seen,
+        "cols": ICT_COLS,
+        "rows": rows,
+    }
+
+
 def run_scanner(
     syms_nse: List[str],
     syms_yf: List[str],
@@ -2871,6 +2937,14 @@ def main() -> None:
                 except Exception as exc:
                     print(f"12M: poora pass fail ({exc}); purani list rahegi.")
 
+            # ICT ke daily setup: 1D ke saath (EOD), aur haath se chalaye scan par.
+            ict = None
+            if LIVE_TF in due_tfs:
+                try:
+                    ict = scan_ict(syms_nse, syms_yf)
+                except Exception as exc:
+                    print(f"ICT: poora pass fail ({exc}); purani list rahegi.")
+
             write_feed(
                 outputs,
                 ALL_SCAN_ROWS,
@@ -2882,6 +2956,7 @@ def main() -> None:
                 days=sorted(RECENT_DAYS, reverse=True)[:DAY_CHIPS],
                 live=live,
                 y12=y12,
+                ict=ict,
             )
 
     print("\nDone.")
