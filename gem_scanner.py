@@ -323,6 +323,23 @@ def is_eod_now() -> bool:
     return EOD_START_MINUTES <= _minutes_now() <= EOD_END_MINUTES
 
 
+def intraday_final_today() -> bool:
+    """Aaj 3:30 PM ke BAAD intraday TFs feed mein likhe ja chuke hain?
+
+    feed.json ka tf_updated["15m"] dekhta hai. Padh na paye to False --
+    dobara scan karna sasta hai, adhoori candle chhod dena mehenga."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "feed.json"), encoding="utf-8") as fh:
+            stamp = (json.load(fh).get("tf_updated") or {}).get("15m")
+        if not stamp:
+            return False
+        done = _to_local_naive(pd.Timestamp(stamp))
+        now = _local_now_naive()
+        return done >= now.normalize() + pd.Timedelta(minutes=SESSION_CLOSE_MINUTES)
+    except Exception:
+        return False
+
+
 def is_late_eod() -> bool:
     """EOD window mein hain par market hours ke bahar (4 PM ke baad).
     Aise run mein SIRF higher TFs chalte hain -- intraday force nahi hota,
@@ -794,6 +811,18 @@ def fetch_base(
     return None
 
 
+def _rule_minutes(rule: Optional[str]) -> Optional[int]:
+    r = str(rule or "").strip().lower()
+    try:
+        if r.endswith("min"):
+            return int(r[:-3]) or None
+        if r.endswith("h"):
+            return int(r[:-1]) * 60 or None
+    except ValueError:
+        return None
+    return None
+
+
 def _intraday_offset(rule: str) -> Optional[str]:
     r = str(rule).strip().lower()
     minutes: Optional[int] = None
@@ -946,16 +975,21 @@ def _resample_ohlcv(df: pd.DataFrame, rule: Optional[str]) -> pd.DataFrame:
         return resampled.dropna(subset=["Close"])
 
     offset = _intraday_offset(rule)
-    if offset:
-        sampler = work.resample(
-            rule,
-            origin="start_day",
-            offset=offset,
-            label="right",
-            closed="left",
-        )
-        resampled = sampler.agg(agg)
-        counts = sampler.size()
+    tf_min = _rule_minutes(rule)
+    if offset and tf_min:
+        # Har din ki candle usi din ke 9:15 se ginte hain. Pehle pandas ka
+        # origin="start_day" tha, jo data ke PEHLE din ki aadhi raat se
+        # ginta hai -- 75m aur 150m din (1440 min) mein poore nahi baithte,
+        # to unki candle har din 15/90 minute khisak jaati thi (75m kabhi
+        # 9:00-10:15, kabhi 9:30-10:45) aur TradingView se milti hi nahi thi.
+        # Label = candle ka khatam hone ka waqt, pehle jaisa.
+        day0 = work.index.normalize()
+        mins = ((work.index - day0) / pd.Timedelta(minutes=1)).to_numpy() - MARKET_OPEN_OFFSET_MINUTES
+        bucket = np.floor(mins / tf_min).astype(int)
+        ends = day0 + pd.to_timedelta(MARKET_OPEN_OFFSET_MINUTES + (bucket + 1) * tf_min, unit="min")
+        grouped = work.groupby(ends)
+        resampled = grouped.agg(agg)
+        counts = grouped.size()
     else:
         sampler = work.resample(rule)
         resampled = sampler.agg(agg)
@@ -978,6 +1012,67 @@ def _resample_ohlcv(df: pd.DataFrame, rule: Optional[str]) -> pd.DataFrame:
             resampled = resampled[counts >= full * MIN_BAR_FILL]
 
     return resampled
+
+
+SESSION_CLOSE_MINUTES = 15 * 60 + 30  # 3:30 PM -- bazaar band
+
+
+def split_running_intraday(
+    df: pd.DataFrame, tf: str, now: Optional[pd.Timestamp] = None
+) -> Tuple[pd.DataFrame, Optional[Dict[str, float]]]:
+    """Intraday frame se CHALTI candle alag karo: (band candle, chalti ka haal).
+
+    Scan TF ke boundary par chalta hai (10:15, 10:30...). Us waqt Yahoo naya
+    bar de chuka hota hai jo abhi kuch second/minute ka hi hai. 15m par wahi
+    "aakhri candle" ban jaata tha, aur 30m par bhi (2 mein se 1 base bar =
+    MIN_BAR_FILL ke barabar, to hatta nahi tha). Nateeja: HA close "band ke
+    bahar" us candle par gina jaata tha jo abhi bani hi nahi -- TECHM 21 Dec
+    3:15 PM: scan ke waqt 947 (band ke neeche), candle 949 par band hui,
+    band ke andar. Signal jhootha tha.
+
+    Niyam "closing" ka hai, to signal sirf BAND candle se. Chalti candle ka
+    high/low/close alag lautta hai -- sirf ACTIVE (level toota ya nahi) aur
+    "abhi ka bhaav" ke liye; koi signal usse nahi banta.
+
+    Candle ka khatam hone ka waqt: 15m (resample nahi) par index = shuru ka
+    waqt, baaki par index = khatam ka waqt. Dono 3:30 PM par kaat diye jaate
+    hain -- 4H ka aakhri bucket 17:15 likha hota hai par 3:30 par band hai."""
+    if tf not in TIMEFRAMES or TIMEFRAMES[tf]["tf_days"] >= 1 or df is None or len(df) < 2:
+        return df, None
+    if not isinstance(df.index, pd.DatetimeIndex):
+        return df, None
+    now = _local_now_naive() if now is None else now
+    ts = _to_local_naive(df.index[-1])
+    if TIMEFRAMES[tf].get("resample"):
+        end = ts
+    else:
+        end = ts + pd.Timedelta(minutes=round(TIMEFRAMES[tf]["tf_days"] * 1440))
+    close_dt = ts.normalize() + pd.Timedelta(minutes=SESSION_CLOSE_MINUTES)
+    end = min(end, close_dt)
+    if now >= end:
+        return df, None
+    last = df.iloc[-1]
+    live = {"high": float(last["High"]), "low": float(last["Low"]), "close": float(last["Close"])}
+    return df.iloc[:-1], live
+
+
+def apply_live_bar(row: Dict[str, Any], live: Optional[Dict[str, float]]) -> Dict[str, Any]:
+    """Chalti candle se feed row mein sirf do cheez: abhi ka bhaav, aur
+    squeeze-break ka level toota ya nahi (ACTIVE). Signal nahi chhuta."""
+    if not live:
+        return row
+    if np.isfinite(live["close"]):
+        row["close"] = round(live["close"], 2)
+    sb = row.get("sb")
+    if isinstance(sb, list) and len(sb) >= 8 and sb[7] == -1:
+        lvl, side = sb[4], sb[3]
+        hit = (side == 1 and live["high"] >= lvl) or (side == 2 and live["low"] <= lvl)
+        if hit:
+            now = _local_now_naive()
+            sb = list(sb)
+            sb[5], sb[6], sb[7] = int(now.strftime("%Y%m%d")), now.hour * 100 + now.minute, 0
+            row["sb"] = sb
+    return row
 
 
 def timeframe_groups(timeframes: Iterable[str]) -> Dict[Tuple[str, str], List[str]]:
@@ -2574,6 +2669,7 @@ def run_scanner(
             for tf in tf_list:
                 try:
                     df = _resample_ohlcv(raw, TIMEFRAMES[tf]["resample"])
+                    df, live_bar = split_running_intraday(df, tf)
                     if len(df) < min_bars_for(tf):
                         continue
 
@@ -2591,7 +2687,7 @@ def run_scanner(
                     common = row_common(nse, tf, sig, last)
                     common["Status"] = bar_status(sig, tf)
                     common.update(historical_gem_squeeze_moves(sig, tf))
-                    ALL_SCAN_ROWS.append(feed_universe_row(nse, tf, last))
+                    ALL_SCAN_ROWS.append(apply_live_bar(feed_universe_row(nse, tf, last), live_bar))
 
                     price_ready = bool(last.get("price_squeeze_ready", 0))
                     rsi_ready = bool(last.get("rsi_squeeze_ready", 0))
@@ -2697,6 +2793,7 @@ def scan_rsi_cross_setup(
             for tf in tf_list:
                 try:
                     df = _resample_ohlcv(raw, TIMEFRAMES[tf]["resample"])
+                    df, live_bar = split_running_intraday(df, tf)
                     if len(df) < min_bars_for(tf):
                         continue
 
@@ -2709,7 +2806,7 @@ def scan_rsi_cross_setup(
                     # universe chahiye, sirf un stocks ka nahi jinpar cross
                     # laga. 90m/2H/4H sirf yahin scan hote hain, to inke rows
                     # kahin aur se aate hi nahi.
-                    ALL_SCAN_ROWS.append(feed_universe_row(nse, tf, last))
+                    ALL_SCAN_ROWS.append(apply_live_bar(feed_universe_row(nse, tf, last), live_bar))
 
                     is_buy = bool(last.get("rsi_bb_cross_buy", 0))
                     is_sell = bool(last.get("rsi_bb_cross_sell", 0))
@@ -2826,7 +2923,7 @@ def main() -> None:
     if not force_scan and is_late_eod():
         print(
             f"Abhi {now.strftime('%I:%M %p')} IST -- LATE EOD run. "
-            f"Sirf higher timeframes + Mid-BB; intraday skip."
+            f"Higher timeframes + Mid-BB; intraday sirf tab jab aaj ki pakki closing feed mein nahi hai."
         )
 
     syms_nse, syms_yf = get_fo_symbols()
@@ -2860,12 +2957,17 @@ def main() -> None:
             # aur higher dono, chahe us waqt kisi TF ka boundary na pada ho.
             # Warna 3:40 par elapsed 385 min hota hai aur 30m/45m/1H jaise TFs
             # due hi nahi nikalte, yaani din ka aakhri look unpe milta hi nahi.
-            if is_late_eod():
-                # 4 PM ke baad aaya hua EOD -- intraday candles purani ho
-                # chuki hain, to sirf higher TFs.
+            if is_late_eod() and intraday_final_today():
+                # 4 PM ke baad aaya hua EOD, aur intraday ki pakki closing
+                # aaj feed mein ja chuki hai -- to sirf higher TFs.
                 due_tfs = list(HIGHER_TIMEFRAMES)
                 rsi_cross_due_tfs = list(RSI_CROSS_HIGHER_TFS)
             else:
+                # Normal EOD, ya late EOD jisme aaj ki aakhri intraday candle
+                # (3:15-3:30) abhi tak BAND hokar scan nahi hui. Din ka
+                # aakhri scan aksar 3:15-3:25 par chalta hai, jab wo candle
+                # chal rahi hoti hai; uske bina feed raat bhar adhoori
+                # candle dikhati thi.
                 due_tfs = list(dict.fromkeys(INTRADAY_TIMEFRAMES + HIGHER_TIMEFRAMES))
                 rsi_cross_due_tfs = list(RSI_CROSS_TIMEFRAMES)
 
