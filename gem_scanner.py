@@ -1052,7 +1052,10 @@ def split_running_intraday(
     if now >= end:
         return df, None
     last = df.iloc[-1]
-    live = {"high": float(last["High"]), "low": float(last["Low"]), "close": float(last["Close"])}
+    # dt/t = chalti candle ka feed wala label (baaki candles jaisa), taaki app
+    # ACTIVE ka waqt bhi usi niyam se dikhaye; ghadi ka waqt nahi.
+    live = {"high": float(last["High"]), "low": float(last["Low"]), "close": float(last["Close"]),
+            "dt": int(ts.strftime("%Y%m%d")), "t": ts.hour * 100 + ts.minute}
     return df.iloc[:-1], live
 
 
@@ -1068,9 +1071,8 @@ def apply_live_bar(row: Dict[str, Any], live: Optional[Dict[str, float]]) -> Dic
         lvl, side = sb[4], sb[3]
         hit = (side == 1 and live["high"] >= lvl) or (side == 2 and live["low"] <= lvl)
         if hit:
-            now = _local_now_naive()
             sb = list(sb)
-            sb[5], sb[6], sb[7] = int(now.strftime("%Y%m%d")), now.hour * 100 + now.minute, 0
+            sb[5], sb[6], sb[7] = live["dt"], live["t"], 0
             row["sb"] = sb
     return row
 

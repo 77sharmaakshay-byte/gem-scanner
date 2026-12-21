@@ -26,11 +26,15 @@
     return parseInt(i.slice(8, 10), 10) + ' ' + MONTHS[parseInt(i.slice(5, 7), 10) - 1];
   }
 
-  function hhmm(t) {
-    // Candle ka waqt uske BAND hone ka hai. 4H ki aakhri candle kaagaz par
-    // 17:15 par band hoti hai, par bazaar 15:30 par -- wahi dikhao.
-    if (t > 1530) t = 1530;
-    return t ? Math.floor(t / 100) + ':' + ('0' + (t % 100)).slice(-2) : '';
+  // Candle ka waqt TradingView jaisa (shuru ka) -- views.js ka candleTime.
+  function hhmm(t, tf) { return V.candleTime(tf, t); }
+
+  // Row ka ts ("2026-12-21T13:00") -- intraday par candle ka shuru ka waqt.
+  function tsText(u) {
+    var s = String(u.ts || '');
+    var d = s.slice(0, 10), t = s.slice(11, 16);
+    if (!t || t === '00:00') return d ? shortDate(d) : '';
+    return shortDate(d) + ' ' + hhmm(+t.replace(':', ''), u.tf);
   }
 
   function todayIso() {
@@ -70,7 +74,7 @@
     var rel = act ? o.arel : o.rel, i = act ? o.aiso : o.iso;
     var t = act ? o.at : o.t, b = act ? o.ab : o.b;
     if (o.big) return b === 0 ? 'isi candle' : b === 1 ? 'pichhli candle' : b + ' candle pehle';
-    return (rel === 'aaj' ? 'Aaj' : rel === 'kal' ? 'Kal' : shortDate(i)) + (t ? ' ' + hhmm(t) : '');
+    return (rel === 'aaj' ? 'Aaj' : rel === 'kal' ? 'Kal' : shortDate(i)) + (t ? ' ' + hhmm(t, o.tf) : '');
   }
 
   function headline(o) {
@@ -285,7 +289,7 @@
         sub = 'closing baaki · ' + st.live.at + ' tak · abhi ' + num(lv.close);
         cls = ' hold';
       } else if (o) {
-        meta = headline(o) + ' · ' + bandTxt(o) + (o.t && !o.big ? ' · ' + hhmm(o.t) : '');
+        meta = headline(o) + ' · ' + bandTxt(o) + (o.t && !o.big ? ' · ' + hhmm(o.t, o.tf) : '');
         if (o.active) { sub = lvlName(o) + ' ' + num(o.lvl) + ' toota · ' + whenTxt(o, true); cls = ' ok ' + o.side; }
         else { sub = lvlName(o) + ' ' + num(o.lvl) + ' toote to active'; cls = ' hold'; }
       } else {
@@ -446,7 +450,7 @@
     var html = '<div class="shead"><div><div class="sym">' + esc(sym) + '</div>' +
       '<div class="ex">NSE · F&amp;O</div></div>' +
       '<div><div class="px num">' + num(px) + '</div>' +
-      (u ? '<div class="pxs">' + esc(tf) + ' · ' + esc(String(u.ts || '').replace('T', ' ')) + '</div>' : '') +
+      (u ? '<div class="pxs">' + esc(tf) + ' · ' + esc(tsText(u)) + '</div>' : '') +
       '</div></div>';
 
     html += '<div class="chips scroll">' + rows.map(function (r) {

@@ -371,12 +371,8 @@
     return (cut.length > 1 && day > 2) ? cut[1] : cut[0];
   }
 
-  function hhmm(t) {
-    // Candle ka waqt uske BAND hone ka hai. 4H ki aakhri candle kaagaz par
-    // 17:15 par band hoti hai, par bazaar 15:30 par -- wahi dikhao.
-    if (t > 1530) t = 1530;
-    return t ? Math.floor(t / 100) + ':' + ('0' + (t % 100)).slice(-2) : '';
-  }
+  // Candle ka waqt TradingView jaisa (shuru ka) -- views.js ka candleTime.
+  function hhmm(t, tf) { return V.candleTime(tf, t); }
 
   // Ek ghatna kis taraf ginti hai: 'up', 'dn' ya ''. 'both' ka matlab ek hi
   // candle par RSI aur HA close dono, ek hi taraf.
@@ -427,7 +423,7 @@
   }
 
   function whenText(st, r, e) {
-    var time = hhmm(e[5]);
+    var time = hhmm(e[5], r.tf);
     if (e[0] < 0) return e[1] === 0 ? 'isi candle' : e[1] + ' candle pehle';
     var mine = String(r.ts || '').slice(0, 10);
     // Row ke din se e[0] Mon-Fri din peeche chalo -- wahi us candle ki tareekh.

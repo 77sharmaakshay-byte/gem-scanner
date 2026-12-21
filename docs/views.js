@@ -359,6 +359,27 @@
     return html + '<div class="spacer"></div>';
   }
 
+  // Intraday candle ka waqt TradingView jaisa: candle SHURU hone ka waqt.
+  // Feed mein 15m ka waqt pehle se shuru ka hai (Yahoo ka bar), baaki sab
+  // (30m, 1H, 4H...) candle KHATAM hone ka -- jaise 45m ki 12:15-13:00
+  // candle "13:00" aati hai. Yahan usse TF ke minute ghata kar 12:15 banta
+  // hai. 4H ki doosri candle kaagaz par 17:15 khatam hoti hai -> 13:15.
+  var TF_MIN = { '30m': 30, '45m': 45, '1H': 60, '75m': 75, '90m': 90,
+                 '2H': 120, '150m': 150, '3H': 180, '4H': 240 };
+  function candleStart(tf, t) {
+    t = +t || 0;
+    var m = TF_MIN[tf];
+    if (!t || !m) return t;
+    var mins = Math.floor(t / 100) * 60 + (t % 100) - m;
+    if (mins < 9 * 60 + 15) mins = 9 * 60 + 15;
+    return Math.floor(mins / 60) * 100 + (mins % 60);
+  }
+  function clock(t) {
+    return t ? Math.floor(t / 100) + ':' + ('0' + (t % 100)).slice(-2) : '';
+  }
+  // Candle ka waqt dikhane ka EK hi tarika -- har screen yahi bulaye.
+  function candleTime(tf, t) { return clock(candleStart(tf, t)); }
+
   // Screens do file mein bante hain -- ek file 500 line se badi na ho.
   // Yahan saanjhe helper aur Feed/Channels; baaki screens.js mein.
   global.V = {
@@ -379,6 +400,8 @@
     bandOf: bandOf,
     widthText: widthText,
     stepHead: stepHead,
+    candleStart: candleStart,
+    candleTime: candleTime,
     ctrlBar: ctrlBar,
     feed: viewFeed,
     channels: viewChannels
