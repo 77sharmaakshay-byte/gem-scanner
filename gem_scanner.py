@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import io
+from functools import partial
+import multiprocessing
 import json
 import logging
 import os
@@ -191,6 +193,7 @@ PREV_HA_CLOSE_INSIDE_BB_FILTER = False
 CHECK_DATA_FRESHNESS = True
 REJECT_STALE_DATA = False
 DOWNLOAD_DELAY = 0.20
+PREFETCH_BATCH = 50   # ek yf.download mein kitne stock
 MIN_BARS_SCAN = 80
 # 6M/12M par itni candle hoti hi nahi (Yahoo monthly ~1996-2005 se: 6M ~40-60,
 # 12M ~20-30). Inke liye sirf Price BB(20) jitni chahiye; RSI band / 100-candle
@@ -532,6 +535,100 @@ def fix_symbols(sym_list: Iterable[str]) -> Tuple[List[str], List[str]]:
     return nse_out, yf_out
 
 
+# Nifty 500 -- scanner inhi par chalta hai. NSE ki file na mile to ye list
+# (23 Dec 2026 ki) chalti hai.
+NIFTY500_URL = "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"
+NIFTY500_RAW = [
+    "360ONE", "ABB", "ACC", "ACMESOLAR", "AIAENG", "APLAPOLLO", "AUBANK", "AWL", "AADHARHFC",
+    "AARTIIND", "AAVAS", "ABBOTINDIA", "ACE", "ACUTAAS", "ADANIENSOL", "ADANIENT", "ADANIGREEN",
+    "ADANIPORTS", "ADANIPOWER", "ATGL", "ABCAPITAL", "ABREL", "ABSLAMC", "CPPLUS", "AEGISLOG",
+    "AEGISVOPAK", "AETHER", "AFCONS", "AFFLE", "AJANTPHARM", "ALKEM", "ABDL", "ARE&M", "AMBER",
+    "AMBUJACEM", "ANANDRATHI", "ANANTRAJ", "ANGELONE", "ANTHEM", "ANURAS", "APARINDS",
+    "APOLLOHOSP", "APOLLOTYRE", "APTUS", "ASAHIINDIA", "ASHOKLEY", "ASIANPAINT", "ASTERDM",
+    "ASTRAL", "ATHERENERG", "ATUL", "AUROPHARMA", "AIIL", "AVANTIFEED", "DMART", "AXISBANK",
+    "AZAD", "BEML", "BLS", "BSE", "BAGMANE", "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV",
+    "BAJAJHLDNG", "BAJAJHFL", "BALKRISIND", "BALRAMCHIN", "BANDHANBNK", "BANKBARODA",
+    "BANKINDIA", "MAHABANK", "BATAINDIA", "BELRISE", "BERGEPAINT", "BHARATCOAL", "BDL", "BEL",
+    "BHARATFORG", "BHEL", "BPCL", "BHARTIARTL", "BHARTIHEXA", "GROWW", "BIOCON", "BSOFT",
+    "BBOX", "BLUESTARCO", "BOSCHLTD", "FIRSTCRY", "BRIGADE", "BRITANNIA", "BIRET", "CCL",
+    "CESC", "CGPOWER", "CIEINDIA", "CRISIL", "CANFINHOME", "CANBK", "CANHLIFE", "CAPLIPOINT",
+    "CGCL", "CARBORUNIV", "CARTRADE", "CASTROLIND", "CEATLTD", "CEMPRO", "CENTRALBK", "CDSL",
+    "CMPDI", "CHAMBLFERT", "CHENNPETRO", "CHOICEIN", "CHOLAHLDNG", "CHOLAFIN", "CIPLA", "CUB",
+    "CLEANMAX", "CLEAN", "COALINDIA", "COCHINSHIP", "COFORGE", "COHANCE", "COLPAL", "CAMS",
+    "CONCORDBIO", "CONCOR", "COROMANDEL", "CRAFTSMAN", "CREDITACC", "CROMPTON", "CUMMINSIND",
+    "CUPID", "CYIENT", "DLF", "DOMS", "DABUR", "DALBHARAT", "DATAPATTNS", "DEEPAKFERT",
+    "DEEPAKNTR", "DELHIVERY", "DEVYANI", "DIVISLAB", "DIXON", "LALPATHLAB", "DRREDDY",
+    "EIDPARRY", "EIHOTEL", "EMBASSY", "EICHERMOT", "ELECON", "ELGIEQUIP", "EMAMILTD", "EMCURE",
+    "EMMVEE", "ENDURANCE", "ENGINERSIN", "ESCORTS", "ETERNAL", "EXIDEIND", "NYKAA",
+    "FEDERALBNK", "FACT", "FINCABLES", "FSL", "FIVESTAR", "FORCEMOT", "FORTIS", "FRACTAL",
+    "GAIL", "GVT&D", "GMRAIRPORT", "GABRIEL", "GALLANTT", "GRSE", "GICRE", "GILLETTE", "GLAND",
+    "GLAXO", "GLENMARK", "MEDANTA", "GPIL", "GODFRYPHLP", "GODREJCP", "GODREJIND", "GODREJPROP",
+    "GRANULES", "GRAPHITE", "GRASIM", "GRAVITA", "GESHIP", "FLUOROCHEM", "GMDCLTD", "HBLENGINE",
+    "HCLTECH", "HDBFS", "HDFCAMC", "HDFCBANK", "HDFCLIFE", "HEGAM", "HFCL", "HAVELLS",
+    "HEROMOTOCO", "HEXT", "HSCL", "HINDALCO", "HAL", "HINDCOPPER", "HINDPETRO", "HINDUNILVR",
+    "HINDZINC", "POWERINDIA", "HOMEFIRST", "HONASA", "HONAUT", "HUDCO", "HYUNDAI", "ICICIBANK",
+    "ICICILIFE", "ICICIGI", "ICICIAMC", "IDBI", "IDFCFIRSTB", "IFCI", "IIFL", "INOXINDIA",
+    "IRB", "IRCON", "ITCHOTELS", "ITC", "ITI", "INDIACEM", "INDIAMART", "INDIANB", "IEX",
+    "INDHOTEL", "IOC", "IOB", "IRCTC", "IRFC", "IREDA", "IGL", "INDUSTOWER", "INDUSINDBK",
+    "NAUKRI", "INFY", "INOXWIND", "INTELLECT", "INDIGO", "IGIL", "IKS", "IPCALAB", "JKCEMENT",
+    "JBMA", "JKTYRE", "JMFINANCIL", "JSWCEMENT", "JSWENERGY", "JSWINFRA", "JSWSTEEL", "JAINREC",
+    "JPPOWER", "J&KBANK", "JINDALSAW", "JSL", "JINDALSTEL", "JIOFIN", "JUBLFOOD", "JUBLINGREA",
+    "JWL", "JYOTICNC", "KPRMILL", "KEI", "KPITTECH", "KSB", "KAJARIACER", "KPIL", "KALYANKJIL",
+    "KARURVYSYA", "KAYNES", "KEC", "KFINTECH", "KIRLOSBROS", "KIRLOSENG", "KOTAKBANK", "KIMS",
+    "LTF", "LTTS", "LGEINDIA", "LICHSGFIN", "LTFOODS", "LTM", "LT", "LAURUSLABS", "LEMONTREE",
+    "LENSKART", "LICI", "LINDEINDIA", "LLOYDSME", "LODHA", "LUPIN", "MMTC", "MRF", "MTARTECH",
+    "MGL", "M&MFIN", "M&M", "MANAPPURAM", "MRPL", "MANKIND", "MARICO", "MARUTI", "MFSL",
+    "MAXHEALTH", "MAZDOCK", "MEESHO", "MINDACORP", "MSUMI", "MOTILALOFS", "MPHASIS", "MCX",
+    "MUTHOOTFIN", "NATCOPHARM", "NBCC", "NCC", "NHPC", "NLCINDIA", "NMDC", "NSLNISP",
+    "NTPCGREEN", "NTPC", "NH", "NATIONALUM", "NAVA", "NAVINFLUOR", "NESTLEIND", "NETWEB",
+    "NEULANDLAB", "NAM-INDIA", "NUVAMA", "NUVOCO", "OBEROIRLTY", "ONGC", "OIL", "OLAELEC",
+    "OLECTRA", "PAYTM", "ONESOURCE", "OFSS", "POLICYBZR", "PCBL", "PGEL", "PIIND", "PNBHOUSING",
+    "PTCIL", "PVRINOX", "PAGEIND", "PARADEEP", "PATANJALI", "PERSISTENT", "PETRONET",
+    "PHOENIXLTD", "PWL", "PIDILITIND", "PINELABS", "PIRAMALFIN", "PPLPHARMA", "POLYMED",
+    "POLYCAB", "POONAWALLA", "PFC", "POWERGRID", "PREMIERENE", "PRESTIGE", "PFOCUS", "PRIVISCL",
+    "PNB", "RRKABEL", "RBLBANK", "RECLTD", "RHIM", "RITES", "RADICO", "RVNL", "RAILTEL",
+    "RAINBOW", "RKFORGE", "REDINGTON", "RELIANCE", "RPOWER", "RUBICON", "SBICARD", "SBILIFE",
+    "SJVN", "SHRIPISTON", "SRF", "SAGILITY", "SAILIFE", "SAMMAANCAP", "MOTHERSON", "SANSERA",
+    "SARDAEN", "SCHAEFFLER", "SCHNEIDER", "SCI", "SHREECEM", "SHRIRAMFIN", "SHYAMMETL", "ENRIN",
+    "SIEMENS", "SIGNATURE", "SOBHA", "SOLARINDS", "SONACOMS", "STARHEALTH", "SBIN", "SAIL",
+    "STLTECH", "SUMICHEM", "SUNPHARMA", "SUNTV", "SUNDARMFIN", "SUPREMEIND", "SUZLON",
+    "SWANCORP", "SWIGGY", "SYNGENE", "SYRMA", "TBOTEK", "TDPOWERSYS", "TVSMOTOR", "TATACAP",
+    "TATACHEM", "TATACOMM", "TCS", "TATACONSUM", "TATAELXSI", "TATAINVEST", "TMCV", "TMPV",
+    "TATAPOWER", "TATASTEEL", "TATATECH", "TTML", "TECHM", "TECHNOE", "TEGA", "TEJASNET",
+    "TENNIND", "THANGAMAYL", "NIACL", "RAMCOCEM", "THERMAX", "TIMKEN", "TITAGARH", "TITAN",
+    "TORNTPHARM", "TORNTPOWER", "TARIL", "TRENT", "TRIDENT", "TRITURBINE", "TIINDIA", "UCOBANK",
+    "UNOMINDA", "UPL", "UTIAMC", "ULTRACEMCO", "UNIONBANK", "UBL", "UNITDSPR", "URBANCO",
+    "USHAMART", "VTL", "VBL", "VAML", "VISL", "VEDL", "VOGL", "VEDPOWER", "VIJAYA", "VMM",
+    "IDEA", "VOLTAS", "WAAREEENER", "WELCORP", "WELSPUNLIV", "WHIRLPOOL", "WIPRO", "WOCKPHARMA",
+    "YESBANK", "ZFCVINDIA", "ZEEL", "ZENTEC", "ZENSARTECH", "ZYDUSLIFE", "ZYDUSWELL", "ECLERX"
+]
+def get_nifty500_symbols() -> List[str]:
+    if requests is not None:
+        try:
+            resp = requests.get(NIFTY500_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+            resp.raise_for_status()
+            df = pd.read_csv(io.StringIO(resp.text))
+            df.columns = [str(c).strip().upper() for c in df.columns]
+            syms = df["SYMBOL"].dropna().astype(str).str.strip().str.upper().tolist()
+            if len(syms) > 400:
+                print(f"Loaded {len(syms)} Nifty 500 symbols from NSE")
+                return syms
+            print(f"Nifty 500: sirf {len(syms)} mile -- built-in list.")
+        except Exception as e:
+            print(f"Nifty 500 fetch fail ({e}) -- built-in list.")
+    return list(NIFTY500_RAW)
+
+
+def get_universe() -> Tuple[List[str], List[str]]:
+    """Scanner ke stock: Nifty 500 (23 Dec 2026 se; pehle sirf F&O tha).
+    F&O ke 218 mein se 217 isi mein hain. UNIVERSE=fno se purana F&O."""
+    if os.environ.get("UNIVERSE", "").strip().lower() == "fno":
+        return get_fo_symbols()
+    nse, yfs = fix_symbols(scanner_symbol_universe(get_nifty500_symbols()))
+    print(f"Universe: Nifty 500 -- {len(nse)} stock")
+    return nse, yfs
+
+
 def get_fo_symbols() -> Tuple[List[str], List[str]]:
     if requests is None:
         return fix_symbols(scanner_symbol_universe(FNO_STOCKS_RAW))
@@ -776,6 +873,49 @@ def assert_yfinance() -> None:
         raise RuntimeError("yfinance not installed. Run: !pip install yfinance -q")
 
 
+# Ek run mein har (stock, interval, period) ek hi baar, aur batch mein
+# download hota hai -- pehle har stock alag download hota tha aur RSI cross
+# wala hissa wahi data dobara laata tha. fetch_base pehle yahan dekhta hai.
+_PREFETCH: Dict[Tuple[str, str, str, bool], pd.DataFrame] = {}
+
+
+def _pause() -> None:
+    # Har stock ke baad ki saans sirf tab, jab data ek-ek karke aa raha ho.
+    if not _PREFETCH:
+        time.sleep(DOWNLOAD_DELAY)
+
+
+def prefetch(syms_yf: List[str], timeframes: Iterable[str]) -> None:
+    keys = list(timeframe_groups(timeframes).keys())
+    for interval, period in keys:
+        todo = [s for s in syms_yf if (s, interval, period, False) not in _PREFETCH]
+        t0 = time.time()
+        got = 0
+        for start in range(0, len(todo), PREFETCH_BATCH):
+            part = todo[start:start + PREFETCH_BATCH]
+            data = None
+            for attempt in range(3):
+                try:
+                    data = yf.download(part, interval=interval, period=period, progress=False,
+                                       auto_adjust=False, actions=False, threads=True, group_by="ticker")
+                    break
+                except Exception as exc:
+                    print(f"Prefetch {interval}/{period} batch {start} fail ({exc})")
+                    time.sleep(2 + attempt * 3)
+            if data is None or data.empty:
+                continue
+            for s in part:
+                try:
+                    df = data[s] if isinstance(data.columns, pd.MultiIndex) else data
+                    df = df.dropna(subset=["Close"])
+                    if not df.empty:
+                        _PREFETCH[(s, interval, period, False)] = df
+                        got += 1
+                except Exception:
+                    continue
+        print(f"Prefetch {interval}/{period}: {got}/{len(todo)} stock, {time.time() - t0:.0f}s")
+
+
 def fetch_base(
     sym: str,
     interval: str,
@@ -784,6 +924,9 @@ def fetch_base(
     auto_adjust: bool = False,
 ) -> Optional[pd.DataFrame]:
     assert_yfinance()
+    hit = _PREFETCH.get((sym, interval, period, bool(auto_adjust)))
+    if hit is not None:
+        return hit.copy()
 
     for attempt in range(retries + 1):
         try:
@@ -1066,14 +1209,15 @@ def apply_live_bar(row: Dict[str, Any], live: Optional[Dict[str, float]]) -> Dic
         return row
     if np.isfinite(live["close"]):
         row["close"] = round(live["close"], 2)
-    sb = row.get("sb")
-    if isinstance(sb, list) and len(sb) >= 8 and sb[7] == -1:
-        lvl, side = sb[4], sb[3]
-        hit = (side == 1 and live["high"] >= lvl) or (side == 2 and live["low"] <= lvl)
-        if hit:
-            sb = list(sb)
-            sb[5], sb[6], sb[7] = live["dt"], live["t"], 0
-            row["sb"] = sb
+    for key in ("sb", "gm"):   # dono ka shuru wala hissa ek jaisa hai
+        sb = row.get(key)
+        if isinstance(sb, list) and len(sb) >= 8 and sb[7] == -1:
+            lvl, side = sb[4], sb[3]
+            hit = (side == 1 and live["high"] >= lvl) or (side == 2 and live["low"] <= lvl)
+            if hit:
+                sb = list(sb)
+                sb[5], sb[6], sb[7] = live["dt"], live["t"], 0
+                row[key] = sb
     return row
 
 
@@ -1732,6 +1876,15 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         df.index, new_buy_setup, new_sell_setup, ha["HA_High"], ha["HA_Low"], real_high, real_low
     )
     out["sb_event"] = sb_event
+    gm_event = pd.Series("", index=df.index, dtype=object)
+    gm_event.iloc[-1] = _gem_event(
+        df.index,
+        ha_above_bb & ~ha_above_bb.shift(1, fill_value=False),
+        ha_below_bb & ~ha_below_bb.shift(1, fill_value=False),
+        rsi_bb_cross_buy, rsi_bb_cross_sell, rsi_width_pctl, price_width_pctl,
+        price_width_ratio, ha["HA_High"], ha["HA_Low"], real_high, real_low,
+    )
+    out["gm_event"] = gm_event
     wt_event = pd.Series("", index=df.index, dtype=object)
     wt_event.iloc[-1] = _watch_event(
         df.index, ha_above_bb, ha_below_bb, price_squeeze_now, rsi_kc_squeeze,
@@ -2125,6 +2278,84 @@ def _squeeze_break(
     )
 
 
+GEM_REACH = 20     # Gem setup kitni candle peeche tak dhoondhna
+GEM_GAP = 1        # HA close aur RSI cross ke beech zyada se zyada itni candle
+GEM_PCTL = 20      # dono band todne se pehle apne 100-candle ke sabse patle 20% mein
+GEM_OPEN_MAX = 1.6 # todne wali candle par price band apne 20-candle low se zyada se zyada itne guna
+
+
+def _gem_event(
+    index: pd.Index,
+    ha_up: pd.Series,
+    ha_dn: pd.Series,
+    rsi_up: pd.Series,
+    rsi_dn: pd.Series,
+    rsi_pctl: pd.Series,
+    price_pctl: pd.Series,
+    price_ratio: pd.Series,
+    ha_high: pd.Series,
+    ha_low: pd.Series,
+    high: pd.Series,
+    low: pd.Series,
+) -> str:
+    """Gem setup: dono band (price aur RSI) bahut tight, price band abhi
+    thodi hi khuli, aur HA close band ke bahar + RSI apni BB ke paar EK SAATH
+    (ek hi candle, ya GEM_GAP candle ke andar), ek hi taraf. JSON list ya "".
+
+    [dt, t, b, s, lvl, adt, at, ab, rp, pp, kh, gap]
+      dt/t/b/s/lvl/adt/at/ab  bilkul sb jaise (candle = dono mein baad wali)
+      rp/pp  pehli ghatna se theek pehle ki 3 candle mein RSI / price band ka
+             sabse kam 100-candle percentile (chhota = zyada tight)
+      kh     candle par price band apne 20-candle low se kitne guna (1.00 =
+             abhi bhi sabse patli; "thoda khula" = 1.0-1.6)
+      gap    0 = dono ek hi candle par, 1 = ek candle ke fark se"""
+    if not isinstance(index, pd.DatetimeIndex) or len(index) < 25:
+        return ""
+    idx = index
+    if idx.tz is not None:
+        idx = idx.tz_convert(LOCAL_TIMEZONE).tz_localize(None)
+    intraday = pd.Series(idx).diff().median() < pd.Timedelta(days=1)
+    n = len(idx)
+    hu, hd = ha_up.to_numpy(dtype=bool), ha_dn.to_numpy(dtype=bool)
+    ru, rd = rsi_up.to_numpy(dtype=bool), rsi_dn.to_numpy(dtype=bool)
+    rp = rsi_pctl.shift(1).rolling(3, min_periods=1).min().to_numpy(dtype=float)
+    pp = price_pctl.shift(1).rolling(3, min_periods=1).min().to_numpy(dtype=float)
+    kh = price_ratio.to_numpy(dtype=float)
+    hh, hl = ha_high.to_numpy(dtype=float), ha_low.to_numpy(dtype=float)
+    H, L = high.to_numpy(dtype=float), low.to_numpy(dtype=float)
+    stamp = lambda i: (int(idx[i].strftime("%Y%m%d")), idx[i].hour * 100 + idx[i].minute if intraday else 0)
+    for pos in range(n - 1, max(GEM_GAP, n - 1 - GEM_REACH) - 1, -1):
+        for buy, ha, rs in ((True, hu, ru), (False, hd, rd)):
+            lo = pos - GEM_GAP
+            if not ((ha[pos] and rs[lo:pos + 1].any()) or (rs[pos] and ha[lo:pos + 1].any())):
+                continue
+            first = lo + int(np.flatnonzero((ha | rs)[lo:pos + 1])[0])
+            gap = 0 if (ha[pos] and rs[pos]) else 1
+            r_, p_, k_ = rp[first], pp[first], kh[pos]
+            if np.isnan(r_) or np.isnan(p_) or r_ > GEM_PCTL or p_ > GEM_PCTL:
+                continue
+            if np.isnan(k_) or k_ > GEM_OPEN_MAX:
+                continue
+            lvl = hh[pos] + ENTRY_BUFFER if buy else max(0.05, hl[pos] - ENTRY_BUFFER)
+            if np.isnan(lvl):
+                continue
+            after = (H[pos + 1:] >= lvl) if buy else (L[pos + 1:] <= lvl)
+            got = np.flatnonzero(after)
+            if len(got):
+                q = pos + 1 + int(got[0])
+                adt, at = stamp(q)
+                ab = n - 1 - q
+            else:
+                adt, at, ab = 0, 0, -1
+            dt, t = stamp(pos)
+            return json.dumps(
+                [dt, t, n - 1 - pos, 1 if buy else 2, round(lvl, 2), adt, at, ab,
+                 int(round(r_)), int(round(p_)), round(float(k_), 2), int(gap)],
+                separators=(",", ":"),
+            )
+    return ""
+
+
 WATCH_SQZ_REACH = 3  # event candle samet, kitni candle peeche tak squeeze dhoondhna
 
 
@@ -2309,6 +2540,7 @@ def feed_universe_row(sym: str, tf: str, last: pd.Series) -> Dict[str, Any]:
         "ev": _events_or_none(last.get("bo_events")),
         "sb": _events_or_none(last.get("sb_event")),
         "wt": _events_or_none(last.get("wt_event")),
+        "gm": _events_or_none(last.get("gm_event")),
     }
 
 
@@ -2623,6 +2855,110 @@ def scan_ict(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, Any]
     }
 
 
+def _scan_one(item: Tuple[str, str], groups: Dict[Tuple[str, str], List[str]]) -> Dict[str, Any]:
+    """run_scanner ka ek stock -- alag process mein chal sakta hai, isliye
+    global list mein kuch nahi likhta, sab lauta deta hai."""
+    nse, yf_sym = item
+    out: Dict[str, Any] = {k: [] for k in ("gem_intraday", "gem_higher", "price", "rsi", "both", "ha", "new", "universe")}
+    stale_n = 0
+    if True:
+        all_fail = True
+        for (interval, period), tf_list in groups.items():
+            raw = fetch_base(yf_sym, interval, period, auto_adjust=False)
+            if raw is None:
+                _pause()
+                continue
+            all_fail = False
+
+            for tf in tf_list:
+                try:
+                    df = _resample_ohlcv(raw, TIMEFRAMES[tf]["resample"])
+                    df, live_bar = split_running_intraday(df, tf)
+                    if len(df) < min_bars_for(tf):
+                        continue
+
+                    ok, stale = passes_freshness(df, tf)
+                    if stale:
+                        stale_n += 1
+                    if not ok:
+                        continue
+
+                    sig = compute_scan_frame(df)
+                    if sig.empty:
+                        continue
+
+                    last = sig.iloc[-1]
+                    common = row_common(nse, tf, sig, last)
+                    common["Status"] = bar_status(sig, tf)
+                    common.update(historical_gem_squeeze_moves(sig, tf))
+                    out["universe"].append(apply_live_bar(feed_universe_row(nse, tf, last), live_bar))
+
+                    price_ready = bool(last.get("price_squeeze_ready", 0))
+                    rsi_ready = bool(last.get("rsi_squeeze_ready", 0))
+                    both_ready = price_ready and rsi_ready
+
+                    if common.get("TF Group") == "INTRADAY":
+                        if bool(last.get("gem_intraday_composite", 0)):
+                            out["gem_intraday"].append(common)
+                    else:
+                        if common.get("Is Gem Setup", 0):
+                            out["gem_higher"].append(common)
+
+                    if price_ready and not rsi_ready:
+                        out["price"].append(common)
+
+                    if rsi_ready and not price_ready:
+                        out["rsi"].append(common)
+
+                    if both_ready:
+                        out["both"].append(common)
+
+                    if bool(last.get("ha_buy_setup", 0)) or bool(last.get("ha_sell_setup", 0)):
+                        side = "BUY" if bool(last.get("ha_buy_setup", 0)) else "SELL"
+                        entry = last["buy_above"] if side == "BUY" else last["sell_below"]
+                        out["ha"].append(
+                            {
+                                **common,
+                                "Side": side,
+                                "Entry": round(float(entry), 2) if pd.notna(entry) else None,
+                                "Entry Rule": "Buy Above HA High" if side == "BUY" else "Sell Below HA Low",
+                            }
+                        )
+
+                    if bool(last.get("new_buy_setup", 0)) or bool(last.get("new_sell_setup", 0)):
+                        new_side = "BUY" if bool(last.get("new_buy_setup", 0)) else "SELL"
+                        out["new"].append({**common, "Side": new_side})
+                except Exception as e:
+                    print(f"Scan skip {nse} {tf}: {e}")
+
+            if not _PREFETCH:
+                _pause()
+
+    out.update(nse=nse, stale=stale_n, all_fail=all_fail, days=set(RECENT_DAYS))
+    return out
+
+
+
+SCAN_WORKERS = int(os.environ.get("SCAN_WORKERS", "0") or 0) or min(4, os.cpu_count() or 1)
+
+
+def _parallel_map(func, items: List[Any], desc: str):
+    """Stock ek saath kai CPU par (fork: _PREFETCH ka data saath jaata hai).
+    Fork na mile ya 1 CPU ho to seedha ek-ek karke."""
+    if SCAN_WORKERS > 1 and len(items) > 8:
+        try:
+            ctx = multiprocessing.get_context("fork")
+        except ValueError:
+            ctx = None
+        if ctx is not None:
+            with ctx.Pool(SCAN_WORKERS) as pool:
+                for res in tqdm(pool.imap(func, items, chunksize=4), total=len(items), desc=desc, unit="stock"):
+                    yield res
+            return
+    for it in tqdm(items, desc=desc, unit="stock"):
+        yield func(it)
+
+
 def run_scanner(
     syms_nse: List[str],
     syms_yf: List[str],
@@ -2659,80 +2995,21 @@ def run_scanner(
     failed: List[str] = []
     stale_warned: Dict[str, int] = {}
 
-    for nse, yf_sym in tqdm(list(zip(syms_nse, syms_yf)), desc="Scanning", unit="stock"):
-        all_fail = True
-        for (interval, period), tf_list in groups.items():
-            raw = fetch_base(yf_sym, interval, period, auto_adjust=False)
-            if raw is None:
-                time.sleep(DOWNLOAD_DELAY)
-                continue
-            all_fail = False
-
-            for tf in tf_list:
-                try:
-                    df = _resample_ohlcv(raw, TIMEFRAMES[tf]["resample"])
-                    df, live_bar = split_running_intraday(df, tf)
-                    if len(df) < min_bars_for(tf):
-                        continue
-
-                    ok, stale = passes_freshness(df, tf)
-                    if stale:
-                        stale_warned[nse] = stale_warned.get(nse, 0) + 1
-                    if not ok:
-                        continue
-
-                    sig = compute_scan_frame(df)
-                    if sig.empty:
-                        continue
-
-                    last = sig.iloc[-1]
-                    common = row_common(nse, tf, sig, last)
-                    common["Status"] = bar_status(sig, tf)
-                    common.update(historical_gem_squeeze_moves(sig, tf))
-                    ALL_SCAN_ROWS.append(apply_live_bar(feed_universe_row(nse, tf, last), live_bar))
-
-                    price_ready = bool(last.get("price_squeeze_ready", 0))
-                    rsi_ready = bool(last.get("rsi_squeeze_ready", 0))
-                    both_ready = price_ready and rsi_ready
-
-                    if common.get("TF Group") == "INTRADAY":
-                        if bool(last.get("gem_intraday_composite", 0)):
-                            gem_intraday_rows.append(common)
-                    else:
-                        if common.get("Is Gem Setup", 0):
-                            gem_higher_rows.append(common)
-
-                    if price_ready and not rsi_ready:
-                        price_rows.append(common)
-
-                    if rsi_ready and not price_ready:
-                        rsi_rows.append(common)
-
-                    if both_ready:
-                        both_rows.append(common)
-
-                    if bool(last.get("ha_buy_setup", 0)) or bool(last.get("ha_sell_setup", 0)):
-                        side = "BUY" if bool(last.get("ha_buy_setup", 0)) else "SELL"
-                        entry = last["buy_above"] if side == "BUY" else last["sell_below"]
-                        ha_rows.append(
-                            {
-                                **common,
-                                "Side": side,
-                                "Entry": round(float(entry), 2) if pd.notna(entry) else None,
-                                "Entry Rule": "Buy Above HA High" if side == "BUY" else "Sell Below HA Low",
-                            }
-                        )
-
-                    if bool(last.get("new_buy_setup", 0)) or bool(last.get("new_sell_setup", 0)):
-                        new_side = "BUY" if bool(last.get("new_buy_setup", 0)) else "SELL"
-                        new_setup_rows.append({**common, "Side": new_side})
-                except Exception as e:
-                    print(f"Scan skip {nse} {tf}: {e}")
-
-            time.sleep(DOWNLOAD_DELAY)
-
-        if all_fail:
-            failed.append(nse)
+    work = partial(_scan_one, groups=groups)
+    for res in _parallel_map(work, list(zip(syms_nse, syms_yf)), "Scanning"):
+        gem_intraday_rows += res["gem_intraday"]
+        gem_higher_rows += res["gem_higher"]
+        price_rows += res["price"]
+        rsi_rows += res["rsi"]
+        both_rows += res["both"]
+        ha_rows += res["ha"]
+        new_setup_rows += res["new"]
+        ALL_SCAN_ROWS.extend(res["universe"])
+        RECENT_DAYS.update(res["days"])
+        if res["stale"]:
+            stale_warned[res["nse"]] = res["stale"]
+        if res["all_fail"]:
+            failed.append(res["nse"])
 
     if stale_warned:
         print(f"\nFreshness note: {len(stale_warned)} stock(s) had stale candles.")
@@ -2765,31 +3042,16 @@ def run_scanner(
     return outputs
 
 
-def scan_rsi_cross_setup(
-    syms_nse: List[str],
-    syms_yf: List[str],
-    scan_timeframes: Optional[List[str]] = None,
-) -> pd.DataFrame:
-    """RSI-BB Cross setup -- current RSI band se bahar nikla (upar ya neeche),
-    aur pichli candle ka RSI band ke andar (upper aur lower ke beech) tha.
-
-    Intraday TFs par cross tabhi ginta hai jab RSI squeeze usi candle par
-    chal raha ho, ya squeeze ko atmost RSI_CROSS_SQUEEZE_MAX_BARS candles
-    hui hon. Higher TFs par filter nahi lagta (cross-only, pehle jaisa)."""
-    # Sirf wahi TF jinki is run mein baari hai. Pehle har cross run saare
-    # RSI_CROSS_TIMEFRAMES scan karta tha -- yaani bazaar ke dauraan har 15
-    # min 1D/2D/3D/1W/1M ki ADHOORI candle par: Discord par unke cross alert
-    # jaate the (16 Dec 3:15 ke run mein 1D/2D/3D/1M), aur feed ke 1D rows
-    # din bhar chalti candle se badalte rehte the.
-    tfs = [tf for tf in (scan_timeframes or RSI_CROSS_TIMEFRAMES) if tf in RSI_CROSS_TIMEFRAMES]
-    groups = timeframe_groups(tfs)
+def _cross_one(item: Tuple[str, str], groups: Dict[Tuple[str, str], List[str]]) -> Dict[str, Any]:
+    """scan_rsi_cross_setup ka ek stock (alag process mein chal sakta hai)."""
+    nse, yf_sym = item
     rows: List[Dict[str, Any]] = []
-
-    for nse, yf_sym in tqdm(list(zip(syms_nse, syms_yf)), desc="RSI-BB cross scan", unit="stock"):
+    universe: List[Dict[str, Any]] = []
+    if True:
         for (interval, period), tf_list in groups.items():
             raw = fetch_base(yf_sym, interval, period, auto_adjust=False)
             if raw is None:
-                time.sleep(DOWNLOAD_DELAY)
+                _pause()
                 continue
 
             for tf in tf_list:
@@ -2808,7 +3070,7 @@ def scan_rsi_cross_setup(
                     # universe chahiye, sirf un stocks ka nahi jinpar cross
                     # laga. 90m/2H/4H sirf yahin scan hote hain, to inke rows
                     # kahin aur se aate hi nahi.
-                    ALL_SCAN_ROWS.append(apply_live_bar(feed_universe_row(nse, tf, last), live_bar))
+                    universe.append(apply_live_bar(feed_universe_row(nse, tf, last), live_bar))
 
                     is_buy = bool(last.get("rsi_bb_cross_buy", 0))
                     is_sell = bool(last.get("rsi_bb_cross_sell", 0))
@@ -2832,7 +3094,36 @@ def scan_rsi_cross_setup(
                 except Exception as e:
                     print(f"RSI-BB cross scan skip {nse} {tf}: {e}")
 
-            time.sleep(DOWNLOAD_DELAY)
+            _pause()
+
+    return {"rows": rows, "universe": universe, "days": set(RECENT_DAYS)}
+
+
+def scan_rsi_cross_setup(
+    syms_nse: List[str],
+    syms_yf: List[str],
+    scan_timeframes: Optional[List[str]] = None,
+) -> pd.DataFrame:
+    """RSI-BB Cross setup -- current RSI band se bahar nikla (upar ya neeche),
+    aur pichli candle ka RSI band ke andar (upper aur lower ke beech) tha.
+
+    Intraday TFs par cross tabhi ginta hai jab RSI squeeze usi candle par
+    chal raha ho, ya squeeze ko atmost RSI_CROSS_SQUEEZE_MAX_BARS candles
+    hui hon. Higher TFs par filter nahi lagta (cross-only, pehle jaisa)."""
+    # Sirf wahi TF jinki is run mein baari hai. Pehle har cross run saare
+    # RSI_CROSS_TIMEFRAMES scan karta tha -- yaani bazaar ke dauraan har 15
+    # min 1D/2D/3D/1W/1M ki ADHOORI candle par: Discord par unke cross alert
+    # jaate the (16 Dec 3:15 ke run mein 1D/2D/3D/1M), aur feed ke 1D rows
+    # din bhar chalti candle se badalte rehte the.
+    tfs = [tf for tf in (scan_timeframes or RSI_CROSS_TIMEFRAMES) if tf in RSI_CROSS_TIMEFRAMES]
+    groups = timeframe_groups(tfs)
+    rows: List[Dict[str, Any]] = []
+
+    work = partial(_cross_one, groups=groups)
+    for res in _parallel_map(work, list(zip(syms_nse, syms_yf)), "RSI-BB cross scan"):
+        rows += res["rows"]
+        ALL_SCAN_ROWS.extend(res["universe"])
+        RECENT_DAYS.update(res["days"])
 
     return pd.DataFrame(rows)
 
@@ -2843,12 +3134,24 @@ def scan_mid_bb_setup(syms_nse: List[str], syms_yf: List[str]) -> pd.DataFrame:
     high/low se aage nikal jaaye."""
     groups = timeframe_groups(NEW_PATTERN_TIMEFRAMES)
     rows: List[Dict[str, Any]] = []
+    work = partial(_midbb_one, groups=groups)
+    for res in _parallel_map(work, list(zip(syms_nse, syms_yf)), "Mid-BB scan"):
+        rows += res["rows"]
+        ALL_SCAN_ROWS.extend(res["universe"])
+        RECENT_DAYS.update(res["days"])
+    return pd.DataFrame(rows)
 
-    for nse, yf_sym in tqdm(list(zip(syms_nse, syms_yf)), desc="Mid-BB scan", unit="stock"):
+
+def _midbb_one(item: Tuple[str, str], groups: Dict[Tuple[str, str], List[str]]) -> Dict[str, Any]:
+    """scan_mid_bb_setup ka ek stock (alag process mein chal sakta hai)."""
+    nse, yf_sym = item
+    rows: List[Dict[str, Any]] = []
+    universe: List[Dict[str, Any]] = []
+    if True:
         for (interval, period), tf_list in groups.items():
             raw = fetch_base(yf_sym, interval, period, auto_adjust=False)
             if raw is None:
-                time.sleep(DOWNLOAD_DELAY)
+                _pause()
                 continue
 
             for tf in tf_list:
@@ -2864,7 +3167,7 @@ def scan_mid_bb_setup(syms_nse: List[str], syms_yf: List[str]) -> pd.DataFrame:
                     last = sig.iloc[-1]
                     # 1W/1M/6M sirf isi scan se guzarte hain, to app ke
                     # funnel ka weekly/monthly data yahin se aata hai.
-                    ALL_SCAN_ROWS.append(feed_universe_row(nse, tf, last))
+                    universe.append(feed_universe_row(nse, tf, last))
                     if bool(last.get("mid_bb_buy_setup", 0)) or bool(last.get("mid_bb_sell_setup", 0)):
                         side = "BUY" if bool(last.get("mid_bb_buy_setup", 0)) else "SELL"
                         common = row_common(nse, tf, sig, last)
@@ -2872,9 +3175,9 @@ def scan_mid_bb_setup(syms_nse: List[str], syms_yf: List[str]) -> pd.DataFrame:
                 except Exception as e:
                     print(f"Mid-BB scan skip {nse} {tf}: {e}")
 
-            time.sleep(DOWNLOAD_DELAY)
+            _pause()
 
-    return pd.DataFrame(rows)
+    return {"rows": rows, "universe": universe, "days": set(RECENT_DAYS)}
 
 
 def export_excel(outputs: Dict[str, pd.DataFrame]) -> Optional[str]:
@@ -2928,7 +3231,7 @@ def main() -> None:
             f"Higher timeframes + Mid-BB; intraday sirf tab jab aaj ki pakki closing feed mein nahi hai."
         )
 
-    syms_nse, syms_yf = get_fo_symbols()
+    syms_nse, syms_yf = get_universe()
     if RUN_SCANNER:
         due_tfs = timeframes_due_now()
 
@@ -2996,6 +3299,10 @@ def main() -> None:
             print("Koi timeframe abhi due nahi, is run mein kuch nahi karna.")
             export_status_only(scanned_str)
         else:
+            try:
+                prefetch(syms_yf, list(dict.fromkeys(list(due_tfs) + list(rsi_cross_due_tfs) + list(mid_bb_due_tfs))))
+            except Exception as exc:
+                print(f"Prefetch fail ({exc}); ek-ek karke download hoga.")
             if due_tfs:
                 outputs = run_scanner(syms_nse, syms_yf, scan_timeframes=due_tfs)
             else:

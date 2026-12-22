@@ -448,7 +448,7 @@
     var px = u ? u.close : (here[0] ? here[0].close : (rows[0] && rows[0].close));
 
     var html = '<div class="shead"><div><div class="sym">' + esc(sym) + '</div>' +
-      '<div class="ex">NSE · F&amp;O</div></div>' +
+      '<div class="ex">NSE · Nifty 500</div></div>' +
       '<div><div class="px num">' + num(px) + '</div>' +
       (u ? '<div class="pxs">' + esc(tf) + ' · ' + esc(tsText(u)) + '</div>' : '') +
       '</div></div>';

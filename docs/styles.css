@@ -786,3 +786,7 @@ label.field input {
 .ict-how[open] summary::after { content: ' −'; }
 .ict-how p { margin: 10px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--mute); }
 .ict-how b { color: var(--text); font-weight: 600; }
+
+/* Gem tab */
+.row.gem { align-items: flex-start; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }

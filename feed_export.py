@@ -72,6 +72,7 @@ UNIVERSE_COLS = [
     "ev",
     "sb",
     "wt",
+    "gm",
     "mbb_b",
     "mbb_s",
 ]
