@@ -216,6 +216,16 @@ def _kept_rows(
     return kept
 
 
+# Is run ke naye rows yahan bhi likhe jaate hain (repo ke bahar). Push par
+# conflict aaye to workflow origin ki taaza feed leta hai aur `python
+# feed_export.py --reapply` se yahi rows us par dobara lagata hai -- git ka
+# line-wala merge ek-line JSON par kabhi kaam nahi karta.
+PATCH_PATH = os.environ.get(
+    "FEED_PATCH_PATH",
+    os.path.join(os.environ.get("RUNNER_TEMP") or "/tmp", "feed_patch.json"),
+)
+
+
 def write_feed(
     outputs: Dict[str, "pd.DataFrame"],
     universe_rows: List[Dict[str, Any]],
@@ -236,24 +246,55 @@ def write_feed(
         "cross": list(cross_tfs or []),
     }
 
-    old = _load_existing()
-
-    # 1) Alerts -- is run mein jo (setup, tf) scan hue unke rows replace,
-    #    baaki purane jaise.
+    # Alerts -- is run mein jo (setup, tf) scan hue unke rows replace honge.
     fresh_alerts: List[List[Any]] = []
-    refreshed_alerts: List[tuple] = []
+    refreshed_alerts: List[List[str]] = []
     for setup, source in SECTION_SOURCE.items():
         tfs = scanned_sets.get(source, [])
         if not tfs:
             continue
         for tf in tfs:
-            refreshed_alerts.append((setup, tf))
+            refreshed_alerts.append([setup, tf])
         df = outputs.get(setup)
         if df is None or not hasattr(df, "empty") or df.empty:
             continue
         for _, row in df.iterrows():
             fresh_alerts.append(_alert_row(setup, row.to_dict()))
 
+    patch = {
+        "scanned": scanned_str,
+        "sets": scanned_sets,
+        "late_eod": bool(late_eod),
+        "days": list(days) if days else None,
+        "live": live,
+        "y12": y12,
+        "ict": ict,
+        "alerts": fresh_alerts,
+        "refreshed_alerts": refreshed_alerts,
+        "universe": [_universe_row(row) for row in universe_rows],
+        "stamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    try:
+        with open(PATCH_PATH, "w", encoding="utf-8") as fh:
+            json.dump(patch, fh, separators=(",", ":"), ensure_ascii=False, default=str)
+        # JSON se wapas padh ke hi lagao, taaki reapply aur pehla likhna
+        # bilkul ek jaisa result dein.
+        with open(PATCH_PATH, "r", encoding="utf-8") as fh:
+            patch = json.load(fh)
+    except (OSError, TypeError, ValueError) as exc:
+        print(f"Feed patch save nahi hua ({exc}); seedha likh rahe hain.")
+        patch = json.loads(json.dumps(patch, default=str))
+    return apply_patch(patch)
+
+
+def apply_patch(patch: Dict[str, Any]) -> Optional[str]:
+    """docs/feed.json (jo bhi abhi disk par hai) par is run ke rows lagao."""
+    old = _load_existing()
+    scanned_sets = patch["sets"]
+    fresh_alerts = patch["alerts"]
+    refreshed_alerts = [tuple(x) for x in patch["refreshed_alerts"]]
+
+    # 1) Alerts -- scan hue (setup, tf) ke rows replace, baaki purane jaise.
     alerts = _dedupe(
         _kept_rows(old, "alerts", ALERT_COLS, refreshed_alerts, ("setup", "tf")) + fresh_alerts,
         ALERT_COLS,
@@ -265,7 +306,7 @@ def write_feed(
     #    aur cross se 90m/2H/4H -- wo kisi aur list mein hain hi nahi.
     #    Isliye teeno ke TFs refresh list mein hone chahiye, warna purane
     #    rows rehte hain aur naye unke upar add ho jaate hain.
-    fresh_universe = [_universe_row(row) for row in universe_rows]
+    fresh_universe = patch["universe"]
     universe_tfs = list(dict.fromkeys(
         list(scanned_sets["due"]) + list(scanned_sets["mid_bb"]) + list(scanned_sets["cross"])
     ))
@@ -278,21 +319,22 @@ def write_feed(
 
     # 3) Har TF ka apna last-updated, taaki app purane TF ko grey dikha sake.
     tf_updated = dict(old.get("tf_updated") or {})
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stamp = patch["stamp"]
     for tfs in scanned_sets.values():
         for tf in tfs:
             tf_updated[tf] = stamp
 
+    live, y12, ict, days = patch["live"], patch["y12"], patch["ict"], patch["days"]
     feed = {
         "v": FEED_VERSION,
         "name": "Scan by Akshay",
-        "scanned": scanned_str,
+        "scanned": patch["scanned"],
         "updated_utc": stamp,
         "run": {
             "due_tfs": scanned_sets["due"],
             "mid_bb_tfs": scanned_sets["mid_bb"],
             "cross_tfs": scanned_sets["cross"],
-            "late_eod": bool(late_eod),
+            "late_eod": bool(patch["late_eod"]),
         },
         "tf_updated": tf_updated,
         # Pichhle trading din, naya pehle. Is run mein koi daily-ya-chhota
@@ -327,3 +369,15 @@ def write_feed(
         f"(naye {len(fresh_universe)}) | {size_kb:.0f} KB"
     )
     return FEED_PATH
+
+
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) >= 2 and sys.argv[1] == "--reapply":
+        path = sys.argv[2] if len(sys.argv) > 2 else PATCH_PATH
+        with open(path, "r", encoding="utf-8") as fh:
+            got = apply_patch(json.load(fh))
+        sys.exit(0 if got else 1)
+    print("Use: python feed_export.py --reapply [patch.json]")
+    sys.exit(2)

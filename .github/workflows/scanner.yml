@@ -93,14 +93,28 @@ jobs:
             echo "Feed waisi hi hai, commit karne ki zaroorat nahi."
             exit 0
           fi
-          git commit -m "Feed: $(TZ=Asia/Kolkata date '+%d %b %Y, %I:%M %p IST')"
-          for attempt in 1 2 3; do
-            if git push; then
+          MSG="Feed: $(TZ=Asia/Kolkata date '+%d %b %Y, %I:%M %p IST')"
+          git commit -q -m "$MSG"
+          for attempt in 1 2 3 4; do
+            if git push -q; then
               echo "Feed push ho gayi (koshish $attempt)."
               exit 0
             fi
-            echo "Push fail -- origin se rebase karke dobara (koshish $attempt)."
-            git pull --rebase --autostash origin main || true
+            # Beech mein kisi aur ne main par push kiya (doosra run, ya code
+            # ka commit). Git ka rebase feed.json par conflict deta hai --
+            # ek-line JSON hai. Isliye origin ki taaza feed lo aur is run ke
+            # rows (scanner ne RUNNER_TEMP mein rakhe) uske upar dobara lagao.
+            echo "Push fail -- origin ki taaza feed par is run ke rows dobara (koshish $attempt)."
+            sleep $((attempt * 3))
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            python feed_export.py --reapply || { echo "Reapply fail."; exit 1; }
+            git add docs/feed.json
+            if git diff --cached --quiet; then
+              echo "Reapply ke baad koi badlaav nahi."
+              exit 0
+            fi
+            git commit -q -m "$MSG"
           done
-          echo "Feed push 3 koshish mein nahi hui."
+          echo "Feed push 4 koshish mein nahi hui."
           exit 1
