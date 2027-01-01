@@ -41,7 +41,8 @@
     ic: { kind: '*' },
     // Gem tab: naye ya haal ke, kis taraf, kaun sa TF.
     gm: { tf: 'all', side: '*', when: 'new' },
-    wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1, aq: 1 },
+    // aq: 'Sirf asli squeeze' -- default band (user: 'main khud dekh lunga', 1 Jan 2027).
+    wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1, aq: 0, v: 2 },
     // Upar ki index patti: all / 50 / 200 / 500 / fno.
     ix: 'all',
     runNote: '',
@@ -172,6 +173,7 @@
     if (feed.live) out.live = cutBlock(feed.live, keep);
     if (feed.ict) out.ict = cutBlock(feed.ict, keep);
     if (feed.y12) out.y12 = cutBlock(feed.y12, keep, 0);
+    if (feed.y6) out.y6 = cutBlock(feed.y6, keep, 0);
     return out;
   }
 
@@ -196,6 +198,7 @@
     st.days = Array.isArray(feed.days) ? feed.days : [];
     st.live = liveOf(feed, st.universe);
     st.y12 = feed.y12 && Array.isArray(feed.y12.rows) ? feed.y12 : null;
+    st.y6 = feed.y6 && Array.isArray(feed.y6.rows) ? feed.y6 : null;
     st.ict = feed.ict && Array.isArray(feed.ict.rows) ? feed.ict : null;
     st.allAlerts = toObjects(feed.alerts).concat(absoluteRows(st.universe));
 
@@ -585,7 +588,7 @@
     if (act === 'wt-tf' || act === 'wt-sq' || act === 'wt-side' || act === 'wt-yr' || act === 'wt-m' || act === 'wt-hi' || act === 'wt-aq') {
       var key = act.slice(3);
       st.wt[key] = (key === 'hi' || key === 'aq') ? +val : val;
-      if (key === 'm') st.wt.cut = null;
+      if (key === 'm' || key === 'tf') st.wt.cut = null;
       writeJSON(LS_WT, st.wt);
       render();
       return;
@@ -811,12 +814,12 @@
 
   var savedWt = readJSON(LS_WT, null);
   if (savedWt && typeof savedWt === 'object') {
-    if (['1W', '1D', '12M'].indexOf(savedWt.tf) >= 0) st.wt.tf = savedWt.tf;
+    if (['1W', '1D', '6M', '12M'].indexOf(savedWt.tf) >= 0) st.wt.tf = savedWt.tf;
     if (['cur', 'prev'].indexOf(savedWt.yr) >= 0) st.wt.yr = savedWt.yr;
     if (['w', 'k'].indexOf(savedWt.m) >= 0) st.wt.m = savedWt.m;
     if (typeof savedWt.cut === 'number') st.wt.cut = savedWt.cut;
     if (savedWt.hi === 0 || savedWt.hi === 1) st.wt.hi = savedWt.hi;
-    if (savedWt.aq === 0 || savedWt.aq === 1) st.wt.aq = savedWt.aq;
+    if (savedWt.v === 2 && (savedWt.aq === 0 || savedWt.aq === 1)) st.wt.aq = savedWt.aq;
     if (['any', 'price', 'rsi', 'both'].indexOf(savedWt.sq) >= 0) st.wt.sq = savedWt.sq;
     if (['*', 'up', 'dn'].indexOf(savedWt.side) >= 0) st.wt.side = savedWt.side;
   }

@@ -2683,7 +2683,7 @@ Y12_SQZ_REACH = 3                     # squeeze: isi saal ya pichhle 3 saal mein
 Y12_NEAR_PCT = 3.0                    # upper BB se itna % neeche = "paas"
 
 
-def _y12_entry(yr: pd.DataFrame, c: int) -> Optional[List[Any]]:
+def _y12_entry(yr: pd.DataFrame, c: int, tf: str = "12M") -> Optional[List[Any]]:
     """12M candle c ka hisaab, ya None agar kuch kaam ka nahi.
 
     [year, s, hac, band, phac, pband, clr, wmin, kmin, lvl, sq]
@@ -2732,9 +2732,23 @@ def _y12_entry(yr: pd.DataFrame, c: int) -> Optional[List[Any]]:
     kmin = kc.iloc[w0:c + 1].min()
     r2 = lambda v: None if v is None or np.isnan(v) else round(float(v), 2)
     # sq: asli squeeze (BIG_SQZ_CAP wala) isi ya pichhle Y12_SQZ_REACH saal mein.
-    sq = int(bool(big_tf_squeeze(width, "12M").iloc[w0:c + 1].any()))
-    return [int(yr.index[c].year), side, r2(hac.iloc[c]), r2(band), r2(hac.iloc[c - 1]), r2(pband),
+    sq = int(bool(big_tf_squeeze(width, tf).iloc[w0:c + 1].any()))
+    # 12M: saal (2026); 6M: candle ka shuru mahina YYYYMM (202607).
+    label = int(yr.index[c].year) if tf == "12M" else int(yr.index[c].strftime("%Y%m"))
+    return [label, side, r2(hac.iloc[c]), r2(band), r2(hac.iloc[c - 1]), r2(pband),
             clr, r2(wmin), r2(kmin), r2(lvl), sq]
+
+
+LAST_Y6: Optional[Dict[str, Any]] = None
+
+
+def _month_candles(df: pd.DataFrame, n: int) -> pd.DataFrame:
+    """Monthly rows se n mahine ki calendar candles (6 -> Jan-Jun / Jul-Dec)."""
+    agg = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+    key = (df.index.year * 12 + df.index.month - 1) // n
+    out = df[list(agg)].groupby(key).agg(agg)
+    out.index = pd.DatetimeIndex([pd.Timestamp(int(k * n) // 12, int(k * n) % 12 + 1, 1) for k in out.index])
+    return out.dropna(subset=["Close"])
 
 
 def scan_yearly(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, Any]]:
@@ -2754,6 +2768,10 @@ def scan_yearly(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, A
     rows: List[List[Any]] = []
     seen = 0
     year = 0
+    # 6M (Jan-Jun / Jul-Dec) usi monthly data se -- app ke "Stocks to watch" ka 6M.
+    rows6: List[List[Any]] = []
+    seen6 = 0
+    last6 = None
     for start in range(0, len(syms_yf), LIVE_BATCH):
         part_yf = syms_yf[start:start + LIVE_BATCH]
         part_nse = syms_nse[start:start + LIVE_BATCH]
@@ -2776,6 +2794,18 @@ def scan_yearly(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, A
                 else:
                     df = data
                 df = df.dropna(subset=["Close"])
+                try:
+                    h6 = _month_candles(df, 6)
+                    if len(h6) >= Y12_MIN_YEARS:
+                        seen6 += 1
+                        last6 = max(last6, h6.index[-1]) if last6 is not None else h6.index[-1]
+                        n6 = len(h6)
+                        cur6 = _y12_entry(h6, n6 - 1, "6M")
+                        prev6 = _y12_entry(h6, n6 - 2, "6M") if n6 - 2 >= Y12_MIN_YEARS - 1 else None
+                        if cur6 or prev6:
+                            rows6.append([nse, round(float(h6["Close"].iloc[-1]), 2), cur6, prev6])
+                except Exception as exc:
+                    print(f"6M: {nse} fail ({exc})")
                 yr = df[list(agg)].resample("YS").agg(agg).dropna(subset=["Close"])
                 if len(yr) < Y12_MIN_YEARS:
                     continue
@@ -2791,6 +2821,18 @@ def scan_yearly(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, A
     if not seen:
         return None
     print(f"12M: {seen} stock jaanche, {len(rows)} list mein")
+    global LAST_Y6
+    if seen6 and last6 is not None:
+        prev_start = last6 - pd.DateOffset(months=6)
+        LAST_Y6 = {
+            "tf": "6M",
+            "cur": int(last6.strftime("%Y%m")),
+            "prev": int(prev_start.strftime("%Y%m")),
+            "at": _local_now_naive().strftime("%Y-%m-%dT%H:%M"),
+            "seen": seen6,
+            "rows": rows6,
+        }
+        print(f"6M: {seen6} stock jaanche, {len(rows6)} list mein")
     return {
         "tf": "12M",
         "year": year,
@@ -3507,6 +3549,7 @@ def main() -> None:
                 days=sorted(RECENT_DAYS, reverse=True)[:DAY_CHIPS],
                 live=live,
                 y12=y12,
+                y6=LAST_Y6 if y12 is not None else None,
                 ict=ict,
                 ix=ix,
             )

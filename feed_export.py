@@ -237,6 +237,7 @@ def write_feed(
     days: Optional[Sequence[str]] = None,
     live: Optional[Dict[str, Any]] = None,
     y12: Optional[Dict[str, Any]] = None,
+    y6: Optional[Dict[str, Any]] = None,
     ict: Optional[Dict[str, Any]] = None,
     ix: Optional[Dict[str, int]] = None,
 ) -> Optional[str]:
@@ -269,6 +270,7 @@ def write_feed(
         "days": list(days) if days else None,
         "live": live,
         "y12": y12,
+        "y6": y6,
         "ict": ict,
         "ix": ix,
         "alerts": fresh_alerts,
@@ -350,6 +352,7 @@ def apply_patch(patch: Dict[str, Any]) -> Optional[str]:
         # nahi, purani rahe; {} = asli 1D scan ho gaya, list khaali.
         "live": (old.get("live") or {}) if live is None else live,
         "y12": (old.get("y12") or {}) if y12 is None else y12,
+        "y6": (old.get("y6") or {}) if patch.get("y6") is None else patch["y6"],
         # ICT ke daily setup (ict_setups.py). None = is run ne nahi banaya.
         "ict": (old.get("ict") or {}) if ict is None else ict,
         # Har stock kis index mein: bits 1 N50, 2 N100, 4 N200, 8 N500,

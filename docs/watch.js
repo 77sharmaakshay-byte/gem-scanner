@@ -139,9 +139,23 @@
     { id: 'k', name: 'BB ÷ Keltner', idx: 8, fmt: function (v) { return v.toFixed(2) + 'x'; } }
   ];
 
+  // 12M aur 6M ek hi dhaanche par: st.y12 (saal) ya st.y6 (Jan-Jun / Jul-Dec).
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function lbl6(v) {
+    var y = Math.floor(v / 100), m = v % 100;
+    return MON[m - 1] + '–' + MON[(m + 4) % 12] + ' ' + y;
+  }
+  var CUR = { six: false, tf: '12M' };
+  function blk(st) {
+    var six = st.wt.tf === '6M';
+    CUR = { six: six, tf: six ? '6M' : '12M', d: six ? st.y6 : st.y12, cap: six ? 45 : 65 };
+    return CUR;
+  }
+
   function y12Pool(st) {
     var w = st.wt, at = w.yr === 'prev' ? 3 : 2;
-    return ((st.y12 && st.y12.rows) || []).map(function (r) {
+    var d = blk(st).d;
+    return ((d && d.rows) || []).map(function (r) {
       return r[at] ? { sym: r[0], close: r[1], e: r[at] } : null;
     }).filter(Boolean);
   }
@@ -180,20 +194,20 @@
   function y12Row(x, m, kind) {
     var e = x.e, up = e[1] !== 2;
     var meta = 'HA close ' + num(e[2]) + (e[1] === 2 ? ' < lower BB ' : (e[1] === 3 ? ' · upper BB ' : ' > upper BB ')) + num(e[3]) +
-      ' · pichhla saal ' + num(e[4]) + ' / ' + num(e[5]);
+      (CUR.six ? ' · pichhli candle ' : ' · pichhla saal ') + num(e[4]) + ' / ' + num(e[5]);
     var sq = 'chaudai ' + M12[0].fmt(e[7]) + ' · BB÷KC ' + M12[1].fmt(e[8]);
     var sub, cls;
     if (kind === 'near') {
-      sub = 'upper BB se ' + num((1 - e[2] / e[3]) * 100, 2) + '% neeche · 31 Dec tak paar kare to breakout';
+      sub = 'upper BB se ' + num((1 - e[2] / e[3]) * 100, 2) + '% neeche · ' + (CUR.six ? 'candle band hone' : '31 Dec') + ' tak paar kare to breakout';
       cls = ' hold';
     } else if (!e[6]) {
-      sub = 'saal ka HA high pichhle saal ke HA high se neeche -- mother candle';
+      sub = (CUR.six ? 'candle ka HA high pichhli candle ke HA high se neeche' : 'saal ka HA high pichhle saal ke HA high se neeche') + ' -- mother candle';
       cls = ' hold';
     } else {
-      sub = (up ? 'HA high ' : 'HA low ') + num(e[9]) + ' · HA high pichhle saal se upar';
+      sub = (up ? 'HA high ' : 'HA low ') + num(e[9]) + (CUR.six ? ' · HA high pichhli candle se upar' : ' · HA high pichhle saal se upar');
       cls = ' ok' + (up ? '' : ' dn');
     }
-    return '<a class="row" href="#/stock/' + esc(x.sym) + '/1M">' +
+    return '<a class="row" href="#/stock/' + esc(x.sym) + '/' + CUR.tf + '">' +
       '<span class="grow">' +
         '<span class="name">' + esc(x.sym) + ' ' + (kind === 'near' ? '<span class="tag sqz">PAAS</span>' : sideTag(up ? 'BUY' : 'SELL')) + '</span>' +
         '<span class="meta">' + esc(meta) + '</span>' +
@@ -201,17 +215,17 @@
         '<span class="meta' + cls + '">' + esc(sub) + '</span>' +
       '</span>' +
       '<span class="right"><span class="big num">' + num(x.close) + '</span>' +
-      '<span class="tfpill">12M</span></span>' +
+      '<span class="tfpill">' + CUR.tf + '</span></span>' +
     '</a>';
   }
 
   function y12Lists(st, r) {
     var html = '<div class="label">PEHLI BAAR BAND KE BAHAR CLOSE · ' + r.fresh.length + ' STOCK</div>' +
       '<div class="group" id="wt-fresh">' + (r.fresh.length ? r.fresh.map(function (x) { return y12Row(x, r.m, 'fresh'); }).join('')
-        : '<p class="empty">' + (st.wt.aq ? 'Asli squeeze ke baad koi nahi. Saal ki candle par asli squeeze bahut kam hota hai -- "Sab" chuno to saare dikhenge.'
+        : '<p class="empty">' + (st.wt.aq ? 'Asli squeeze ke baad koi nahi. Itni badi candle par asli squeeze bahut kam hota hai -- "Sab" chuno to saare dikhenge.'
           : 'Is squeeze par koi nahi. Slider daayein khisakao.') + '</p>') + '</div>';
     if (r.cut5.length) {
-      html += '<div class="label">PICHHLE SAAL KE HIGH WALI SHART SE HATE · ' + r.cut5.length + '</div>' +
+      html += '<div class="label">' + (CUR.six ? 'PICHHLI CANDLE' : 'PICHHLE SAAL') + ' KE HIGH WALI SHART SE HATE · ' + r.cut5.length + '</div>' +
         '<div class="group">' + r.cut5.map(function (x) { return y12Row(x, r.m, 'cut'); }).join('') + '</div>';
     }
     if (r.near.length) {
@@ -224,13 +238,19 @@
   function view12(st, seg) {
     var w = st.wt;
     var html = '';
-    if (!st.y12 || !st.y12.rows) {
-      return html + '<p class="empty">12M list agle EOD scan (3:35 ke baad) mein aayegi.</p>';
+    var B = blk(st);
+    if (!B.d || !B.d.rows) {
+      return html + '<p class="empty">' + B.tf + ' list agle EOD scan (3:35 ke baad) mein aayegi.</p>';
     }
     var r = y12Pick(st);
-    var y = st.y12.year;
-    html += '<div class="panel">' + V.stepHead(2, 'KAUN SA SAAL', w.yr === 'prev' ? (y - 1) + ' · band' : y + ' · chalti') +
-      seg('wt-yr', [{ id: 'cur', name: y + ' · 31 Dec ko band' }, { id: 'prev', name: (y - 1) + ' · band ho chuki' }], w.yr) + '</div>';
+    if (B.six) {
+      html += '<div class="panel">' + V.stepHead(2, 'KAUN SI CANDLE', lbl6(w.yr === 'prev' ? B.d.prev : B.d.cur)) +
+        seg('wt-yr', [{ id: 'cur', name: lbl6(B.d.cur) + ' · aakhri' }, { id: 'prev', name: lbl6(B.d.prev) + ' · usse pehle' }], w.yr) + '</div>';
+    } else {
+      var y = B.d.year;
+      html += '<div class="panel">' + V.stepHead(2, 'KAUN SA SAAL', w.yr === 'prev' ? (y - 1) + ' · band' : y + ' · chalti') +
+        seg('wt-yr', [{ id: 'cur', name: y + ' · 31 Dec ko band' }, { id: 'prev', name: (y - 1) + ' · band ho chuki' }], w.yr) + '</div>';
+    }
     html += '<div class="panel">' + V.stepHead(3, 'SQUEEZE KITNA TIGHT', r.m.name) +
       '<div class="chips inpanel">' +
         '<button class="chip act" type="button" data-act="wt-aq" data-v="1" aria-pressed="' + (w.aq === 1) + '">Sirf asli squeeze</button>' +
@@ -243,8 +263,8 @@
         ' step="' + r.rg.step + '" value="' + r.cut + '">' +
       '<div class="ends"><span>bayein · sirf sabse tight</span><span>daayein · squeeze ki shart nahi</span></div>' +
       '<p class="wt-note">Chaudai = upper aur lower BB ka antar, beech wali line ka %. Isi saal ya pichhle 3 saal mein ' +
-        'sabse kam wali li gayi. "Asli squeeze" = chaudai 65% se kam aur apne haal ke sabse patle ke paas -- ' +
-        'saal ki candle par BB ÷ Keltner bharosemand nahi (BHEL 2026 mein ~210% chaudi band bhi 1 se kam aati thi).</p>' +
+        'sabse kam wali li gayi. "Asli squeeze" = chaudai ' + B.cap + '% se kam aur apne haal ke sabse patle ke paas -- ' +
+        'itni badi candle par BB ÷ Keltner bharosemand nahi (BHEL 12M 2026 mein ~210% chaudi band bhi 1 se kam aati thi).</p>' +
     '</div>';
     html += '<div class="panel">' + V.stepHead(4, 'TARAF AUR HIGH', '') +
       '<div class="chips">' +
@@ -253,12 +273,12 @@
             (v === '*' ? 'Dono' : v === 'up' ? 'Upper BB ke upar' : 'Lower BB ke neeche') + '</button>';
         }).join('') +
       '</div><div class="chips" style="margin-top:8px">' +
-        '<button class="chip act" type="button" data-act="wt-hi" data-v="1" aria-pressed="' + (w.hi === 1) + '">High pichhle saal se upar</button>' +
+        '<button class="chip act" type="button" data-act="wt-hi" data-v="1" aria-pressed="' + (w.hi === 1) + '">High ' + (B.six ? 'pichhli candle' : 'pichhle saal') + ' se upar</button>' +
         '<button class="chip" type="button" data-act="wt-hi" data-v="0" aria-pressed="' + (w.hi === 0) + '">High ki shart nahi</button>' +
       '</div></div>';
     html += '<div id="wt-lists">' + y12Lists(st, r) + '</div>' +
-      '<p class="wt-note" style="padding:10px 16px">' + st.y12.seen + ' stock jaanche -- jinke paas 21 saal ka data hai (Yahoo par NSE 1996 se). ' +
-      'Candle khuli ho to 31 Dec tak list badal sakti hai.</p><div class="spacer"></div>';
+      '<p class="wt-note" style="padding:10px 16px">' + B.d.seen + ' stock jaanche -- jinke paas ' + (B.six ? '10½' : '21') + ' saal ka data hai (Yahoo par NSE 1996 se). ' +
+      'Candle khuli ho to band hone tak list badal sakti hai.</p><div class="spacer"></div>';
     return html;
   }
 
@@ -272,7 +292,7 @@
 
   function viewWatch(st) {
     var w = st.wt;
-    if (w.tf === '12M') return viewTop(st, '12M');
+    if (w.tf === '12M' || w.tf === '6M') return viewTop(st, w.tf);
     var tf = w.tf === '1D' ? '1D' : '1W';
     var got = rowsOf(st, tf);
     got.rows.forEach(function (r) { r._px = nowPx(st, r); });
@@ -322,27 +342,29 @@
     }).join('') + '</div>';
   }
 
-  function y12Count(st) {
-    if (!st.y12 || !st.y12.rows) return 0;
-    return st.y12.rows.filter(function (r) { return r[2] && (r[2][1] === 1 || r[2][1] === 2) && r[2][6]; }).length;
+  function y12Count(st, d) {
+    d = d === undefined ? st.y12 : d;
+    if (!d || !d.rows) return 0;
+    return d.rows.filter(function (r) { return r[2] && (r[2][1] === 1 || r[2][1] === 2) && r[2][6]; }).length;
   }
 
   function head(st, tf, nW, nD) {
     var html = '<p class="lede">Squeeze ke baad jinhone <b>band ke bahar HA close</b> diya, jabki pichhli ' +
       'candle andar thi. Weekly list hafta band hone par banti hai aur poore agle hafte yahi rehti hai; ' +
-      'daily har din 3:35 ke baad; 12M (saal ki candle) bhi har shaam taaza.</p>';
-    var sub = tf === '1W' ? 'agle hafte ke liye' : tf === '1D' ? 'agle din ke liye' : 'saal ki candle';
+      'daily har din 3:35 ke baad; 6M aur 12M ki candle bhi har shaam taaza.</p>';
+    var sub = tf === '1W' ? 'agle hafte ke liye' : tf === '1D' ? 'agle din ke liye' : tf === '6M' ? '6 mahine ki candle' : 'saal ki candle';
     return html + '<div class="panel">' + V.stepHead(1, 'KAUN SI LIST', sub) +
       seg('wt-tf', [
         { id: '1W', name: 'Weekly · ' + nW },
         { id: '1D', name: 'Daily · ' + nD },
+        { id: '6M', name: '6M · ' + y12Count(st, st.y6) },
         { id: '12M', name: '12M · ' + y12Count(st) }
       ], tf) + '</div>';
   }
 
-  function viewTop(st) {
+  function viewTop(st, tf) {
     var nW = countAny(rowsOf(st, '1W').rows), nD = countAny(rowsOf(st, '1D').rows);
-    return head(st, '12M', nW, nD) + view12(st, seg);
+    return head(st, tf || '12M', nW, nD) + view12(st, seg);
   }
 
   function countAny(rows) {
