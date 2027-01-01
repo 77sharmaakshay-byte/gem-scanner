@@ -515,7 +515,8 @@
       if (u.sqz_ago === 0) bits.push('RSI band ki chaudai <b>apne 20-bar low par</b>');
       else if (u.sqz_ago < 999) bits.push('RSI band chaudai low se <b>' + u.sqz_ago + ' candle</b> door');
       if (u.rsq) bits.push('RSI par <b>asli squeeze</b> (BB, Keltner ke andar)');
-      if (u.psq) bits.push('Price par <b>asli squeeze</b> (BB, Keltner ke andar)');
+      if (u.psq) bits.push('Price par <b>asli squeeze</b> (' + (['1M', '6M', '12M'].indexOf(u.tf) >= 0
+        ? 'band ki chaudai kam aur apne haal ke low ke paas' : 'BB, Keltner ke andar') + ')');
       if (u.hab) bits.push('HA close abhi upper BB ke <b>upar</b>');
       if (u.hbl) bits.push('HA close abhi lower BB ke <b>neeche</b>');
       if (u.mbb_b) bits.push('Mid-BB ke <b>upar</b> close');

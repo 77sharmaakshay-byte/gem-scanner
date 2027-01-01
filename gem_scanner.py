@@ -199,6 +199,23 @@ MIN_BARS_SCAN = 80
 # 12M ~20-30). Inke liye sirf Price BB(20) jitni chahiye; RSI band / 100-candle
 # pctl jaise lambe hisaab jahan data kam hai wahan khaali rehte hain.
 LONG_TFS = ("6M", "12M")
+
+# Bade TF par "squeeze" (1 Jan 2027). BB-Keltner ke andar wala naap yahan
+# bekaar hai: saal/chhah mahine ki candle itni badi hoti hai ki Keltner bhi
+# utna hi chauda ho jaata hai, aur BHEL 12M jaisi ~210% chaudi band bhi
+# "squeeze" gin li jaati thi. Yahan squeeze = band ki chaudai (% of basis)
+# is seema se kam HO aur apni pichhli 20 candle ki sabse patli chaudai ke
+# 15% ke andar ho. Seemaayein chart dekh kar tay ki (KOTAKBANK 3M 25% =
+# saaf squeeze, HDFCBANK 3M 38% = nahi). Backtest nahi hua.
+BIG_SQZ_CAP = {"1M": 20.0, "3M": 30.0, "6M": 45.0, "9M": 55.0, "12M": 65.0}
+BIG_SQZ_LOCALMIN_TOL = 1.15
+
+
+def big_tf_squeeze(width_pct: pd.Series, tf: str) -> pd.Series:
+    """Bade TF ka squeeze: chaudai seema ke andar aur apne haal ke low ke paas."""
+    cap = BIG_SQZ_CAP[tf]
+    local_min = width_pct.shift(1).rolling(20, min_periods=5).min()
+    return (width_pct.le(cap) & width_pct.le(local_min * BIG_SQZ_LOCALMIN_TOL)).fillna(False)
 LONG_TF_MIN_BARS = PRICE_BB_LENGTH + 2
 
 
@@ -1452,6 +1469,13 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         max(0, PRICE_SQUEEZE_MEMORY - 1),
     )
 
+    # Bade TF: Keltner wala squeeze hata kar chaudai wala (BIG_SQZ_CAP).
+    big_tf = tf in BIG_SQZ_CAP
+    if big_tf:
+        price_squeeze_now = big_tf_squeeze(price_width_pct, tf)
+        price_squeeze_ready = _recent_true(price_squeeze_now, max(0, PRICE_SQUEEZE_MEMORY - 1))
+        price_squeeze_bars_ago = _bars_since_true(price_squeeze_now)
+
     sq_count = _consecutive_true_count(price_squeeze_now)
     price_squeeze_fire = (price_squeeze_now.shift(1).fillna(False) & ~price_squeeze_now).fillna(False)
     price_recent_fire = _recent_true(price_squeeze_fire, 2)
@@ -1596,6 +1620,11 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
 
     both_squeeze_ready = rsi_squeeze_ready & price_squeeze_ready
     either_squeeze_ready = rsi_squeeze_ready | price_squeeze_ready
+    if big_tf:
+        # Bade TF par sirf price band ka asli squeeze gina jaata hai -- RSI
+        # ka squeeze akele band ko "squeeze" nahi banata.
+        both_squeeze_ready = price_squeeze_ready & rsi_squeeze_ready
+        either_squeeze_ready = price_squeeze_ready
 
     mom_val = close - close.shift(10)
     mom_bb_basis = mom_val.rolling(MOM_BB_LENGTH, min_periods=MOM_BB_LENGTH).mean()
@@ -1979,7 +2008,9 @@ def compute_scan_frame(df: pd.DataFrame, tf: Optional[str] = None) -> pd.DataFra
         df.index,
         ha_above_bb & ~ha_above_bb.shift(1, fill_value=False),
         ha_below_bb & ~ha_below_bb.shift(1, fill_value=False),
-        rsi_bb_cross_buy, rsi_bb_cross_sell, rsi_width_pctl, price_width_pctl,
+        rsi_bb_cross_buy, rsi_bb_cross_sell, rsi_width_pctl,
+        # Bade TF par gem tabhi jab price band ka asli squeeze ho.
+        price_width_pctl.where(price_squeeze_now, 100.0) if big_tf else price_width_pctl,
         price_width_ratio, ha["HA_High"], ha["HA_Low"], real_high, real_low,
     )
     out["gm_event"] = gm_event
@@ -2655,7 +2686,9 @@ Y12_NEAR_PCT = 3.0                    # upper BB se itna % neeche = "paas"
 def _y12_entry(yr: pd.DataFrame, c: int) -> Optional[List[Any]]:
     """12M candle c ka hisaab, ya None agar kuch kaam ka nahi.
 
-    [year, s, hac, band, phac, pband, clr, wmin, kmin, lvl]
+    [year, s, hac, band, phac, pband, clr, wmin, kmin, lvl, sq]
+      sq    1 agar asli squeeze (big_tf_squeeze, 12M seema) isi ya pichhle
+            3 saal mein -- app sirf inhi ko list karta hai
       s     1 pehli baar HA close upper BB ke upar (pichhla saal neeche),
             2 pehli baar lower BB ke neeche, 3 upper ke 3% andar (abhi aur
             pichhle saal dono neeche -- pehli baar todne ke qareeb)
@@ -2698,8 +2731,10 @@ def _y12_entry(yr: pd.DataFrame, c: int) -> Optional[List[Any]]:
     wmin = width.iloc[w0:c + 1].min()
     kmin = kc.iloc[w0:c + 1].min()
     r2 = lambda v: None if v is None or np.isnan(v) else round(float(v), 2)
+    # sq: asli squeeze (BIG_SQZ_CAP wala) isi ya pichhle Y12_SQZ_REACH saal mein.
+    sq = int(bool(big_tf_squeeze(width, "12M").iloc[w0:c + 1].any()))
     return [int(yr.index[c].year), side, r2(hac.iloc[c]), r2(band), r2(hac.iloc[c - 1]), r2(pband),
-            clr, r2(wmin), r2(kmin), r2(lvl)]
+            clr, r2(wmin), r2(kmin), r2(lvl), sq]
 
 
 def scan_yearly(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, Any]]:

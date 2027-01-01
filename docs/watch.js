@@ -130,7 +130,8 @@
 
   // ---------- 12M (saal ki candle) ----------
   // st.y12.rows: [sym, close, cur, prev]; cur/prev =
-  //   [year, s, hac, band, phac, pband, clr, wmin, kmin, lvl]
+  //   [year, s, hac, band, phac, pband, clr, wmin, kmin, lvl, sq]
+  //   sq 1 = asli squeeze (chaudai 65% se kam aur apne haal ke low ke paas)
   //   s 1 pehli baar upper ke upar, 2 lower ke neeche, 3 upper ke 3% andar
   //   wmin BB chaudai % (isi + pichhle 3 saal ka sabse kam), kmin BB/Keltner
   var M12 = [
@@ -163,6 +164,8 @@
     var fresh = [], cut5 = [], near = [];
     pool.forEach(function (x) {
       if (!sqOkY(x)) return;
+      // Asli squeeze: purani feed (e[10] nahi) par shart nahi lagti.
+      if (w.aq && x.e.length > 10 && !x.e[10]) return;
       var s = x.e[1];
       if (s === 3) { if (w.side !== 'dn') near.push(x); return; }
       if (w.side === 'up' && s !== 1) return;
@@ -205,7 +208,8 @@
   function y12Lists(st, r) {
     var html = '<div class="label">PEHLI BAAR BAND KE BAHAR CLOSE · ' + r.fresh.length + ' STOCK</div>' +
       '<div class="group" id="wt-fresh">' + (r.fresh.length ? r.fresh.map(function (x) { return y12Row(x, r.m, 'fresh'); }).join('')
-        : '<p class="empty">Is squeeze par koi nahi. Slider daayein khisakao.</p>') + '</div>';
+        : '<p class="empty">' + (st.wt.aq ? 'Asli squeeze ke baad koi nahi. Saal ki candle par asli squeeze bahut kam hota hai -- "Sab" chuno to saare dikhenge.'
+          : 'Is squeeze par koi nahi. Slider daayein khisakao.') + '</p>') + '</div>';
     if (r.cut5.length) {
       html += '<div class="label">PICHHLE SAAL KE HIGH WALI SHART SE HATE · ' + r.cut5.length + '</div>' +
         '<div class="group">' + r.cut5.map(function (x) { return y12Row(x, r.m, 'cut'); }).join('') + '</div>';
@@ -228,6 +232,10 @@
     html += '<div class="panel">' + V.stepHead(2, 'KAUN SA SAAL', w.yr === 'prev' ? (y - 1) + ' · band' : y + ' · chalti') +
       seg('wt-yr', [{ id: 'cur', name: y + ' · 31 Dec ko band' }, { id: 'prev', name: (y - 1) + ' · band ho chuki' }], w.yr) + '</div>';
     html += '<div class="panel">' + V.stepHead(3, 'SQUEEZE KITNA TIGHT', r.m.name) +
+      '<div class="chips inpanel">' +
+        '<button class="chip act" type="button" data-act="wt-aq" data-v="1" aria-pressed="' + (w.aq === 1) + '">Sirf asli squeeze</button>' +
+        '<button class="chip" type="button" data-act="wt-aq" data-v="0" aria-pressed="' + (w.aq === 0) + '">Sab (sirf slider)</button>' +
+      '</div>' +
       seg('wt-m', M12.map(function (x) { return { id: x.id, name: x.name }; }), r.m.id) +
       '<div class="panel-head" style="margin-top:12px"><label class="k" for="wt-range">ISSE KAM HO</label>' +
         '<span class="v num" id="wt-val">≤ ' + esc(r.m.fmt(r.cut)) + '</span></div>' +
@@ -235,7 +243,8 @@
         ' step="' + r.rg.step + '" value="' + r.cut + '">' +
       '<div class="ends"><span>bayein · sirf sabse tight</span><span>daayein · squeeze ki shart nahi</span></div>' +
       '<p class="wt-note">Chaudai = upper aur lower BB ka antar, beech wali line ka %. Isi saal ya pichhle 3 saal mein ' +
-        'sabse kam wali li gayi. BB ÷ Keltner 1.00 se kam = scanner wala squeeze.</p>' +
+        'sabse kam wali li gayi. "Asli squeeze" = chaudai 65% se kam aur apne haal ke sabse patle ke paas -- ' +
+        'saal ki candle par BB ÷ Keltner bharosemand nahi (BHEL 2026 mein ~210% chaudi band bhi 1 se kam aati thi).</p>' +
     '</div>';
     html += '<div class="panel">' + V.stepHead(4, 'TARAF AUR HIGH', '') +
       '<div class="chips">' +

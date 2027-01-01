@@ -41,7 +41,7 @@
     ic: { kind: '*' },
     // Gem tab: naye ya haal ke, kis taraf, kaun sa TF.
     gm: { tf: 'all', side: '*', when: 'new' },
-    wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1 },
+    wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1, aq: 1 },
     // Upar ki index patti: all / 50 / 200 / 500 / fno.
     ix: 'all',
     runNote: '',
@@ -582,9 +582,9 @@
       render();
       return;
     }
-    if (act === 'wt-tf' || act === 'wt-sq' || act === 'wt-side' || act === 'wt-yr' || act === 'wt-m' || act === 'wt-hi') {
+    if (act === 'wt-tf' || act === 'wt-sq' || act === 'wt-side' || act === 'wt-yr' || act === 'wt-m' || act === 'wt-hi' || act === 'wt-aq') {
       var key = act.slice(3);
-      st.wt[key] = key === 'hi' ? +val : val;
+      st.wt[key] = (key === 'hi' || key === 'aq') ? +val : val;
       if (key === 'm') st.wt.cut = null;
       writeJSON(LS_WT, st.wt);
       render();
@@ -816,6 +816,7 @@
     if (['w', 'k'].indexOf(savedWt.m) >= 0) st.wt.m = savedWt.m;
     if (typeof savedWt.cut === 'number') st.wt.cut = savedWt.cut;
     if (savedWt.hi === 0 || savedWt.hi === 1) st.wt.hi = savedWt.hi;
+    if (savedWt.aq === 0 || savedWt.aq === 1) st.wt.aq = savedWt.aq;
     if (['any', 'price', 'rsi', 'both'].indexOf(savedWt.sq) >= 0) st.wt.sq = savedWt.sq;
     if (['*', 'up', 'dn'].indexOf(savedWt.side) >= 0) st.wt.side = savedWt.side;
   }
