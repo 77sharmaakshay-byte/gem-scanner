@@ -13,7 +13,7 @@ import random
 import time
 import warnings
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -619,14 +619,112 @@ def get_nifty500_symbols() -> List[str]:
     return list(NIFTY500_RAW)
 
 
+# Nifty Total Market = Nifty 500 + Microcap 250 (~751). 1 Jan 2027 se scanner
+# isi par chalta hai. NSE ki file na mile to Nifty 500 + ye list (1 Jan 2027).
+INDEX_URL = "https://nsearchives.nseindia.com/content/indices/ind_{}.csv"
+TOTALMKT_EXTRA_RAW = [
+    "AXISCADES", "AARTIPHARM", "ABFRL", "ABLBL", "AVL", "ADVENZYMES", "AEQUS", "AEROFLEX", "AKUMS",
+    "ALKYLAMINE", "AMAGI", "APOLLO", "ACI", "ARVINDFASN", "ARVIND", "ASHAPURMIN", "ASHOKA", "ASTRAMICRO",
+    "ATLANTAELE", "AURIONPRO", "AVALON", "BAJAJCON", "BALAMINES", "BALUFORGE", "BANCOINDIA", "BIRLACORPN", "BLACKBUCK",
+    "BLUEJET", "BLUESTONE", "BORORENEW", "MAPMYINDIA", "CMRGREEN", "CMSINFO", "CSBBANK", "CAMPUS", "CRAMC",
+    "CAPILLARY", "CEIGALL", "CELLO", "CENTUM", "CERA", "CHALET", "DCBBANK", "DATAMATICS", "DIACABS",
+    "DBL", "DUMMYINXGN", "DYNAMATECH", "E2E", "EPL", "EDELWEISS", "EMIL", "ELECTCAST", "ELLEN",
+    "EMBDL", "ENTERO", "EIEL", "EQUITASBNK", "ERIS", "FEDFINA", "FIEMIND", "FINPIPE", "UTLSOLAR",
+    "GMRP&UI", "EBGNG", "GRWRHITECH", "GENUSPOWER", "GODREJAGRO", "GOKEX", "GOKULAGRO", "GOLDIAM", "GREAVESCOT",
+    "GRINDWELL", "GUJALKALI", "GAEL", "GNFC", "GPPL", "GSFC", "HGINFRA", "HAPPSTMNDS", "HAPPYFORGE",
+    "HCG", "HERITGFOOD", "HCC", "IFBIND", "IIFLCAPS", "INDGN", "IMFA", "INDIGOPNTS", "ICIL",
+    "IONEXCHANG", "JAIBALAJI", "JKPAPER", "JAMNAAUTO", "JSFB", "JAYNECOIND", "JSLL", "JUBLPHARMA", "JUSTDIAL",
+    "JYOTHYLAB", "KNRCON", "KPIGREEN", "KRBL", "KRN", "KANSAINER", "KTKBANK", "KSCL", "KIRLPNU",
+    "KITEX", "KMEW", "KWIL", "LATENTVIEW", "LXCHEM", "IXIGO", "THELEELA", "LLOYDSENGG", "LLOYDSENT",
+    "LUMAXTECH", "LUMAXIND", "MOIL", "MSTCLTD", "MBAPL", "MANORAMA", "MARKSANS", "MASTEK", "MEDPLUS",
+    "METROPOLIS", "MILKYMIST", "MIDHANI", "BECTORFOOD", "NEOGEN", "NFL", "NAZARA", "NEPHROPLUS", "NETWORK18",
+    "NEWGEN", "NIVABUPA", "NORTHARC", "OMNI", "KISSHT", "OSWALPUMPS", "PNGJL", "PCJEWELLER", "PDSL",
+    "PNCINFRA", "PTC", "PAISALO", "PARAS", "PARKHOSPS", "PGIL", "PFIZER", "PICCADIL", "POWERMECH",
+    "POWERICA", "PRAJIND", "PRECWIRE", "PRICOLLTD", "PGHL", "PURVA", "QPOWER", "QUESS", "RAIN",
+    "RALLIS", "RCF", "RATEGAIN", "RATNAMANI", "RTNPOWER", "RAYMONDLSL", "REFEX", "RELAXO", "RELIGARE",
+    "RESPONIND", "RBA", "ROUTE", "SJS", "SBFC", "SEDEMAC", "SGMART", "SIGMAADV", "SKYGOLD",
+    "SMLMAH", "LOTUSDEV", "SAFARI", "SAMHI", "SANDUMA", "SAPPHIRE", "SAREGAMA", "SENCO", "SENORES",
+    "SHADOWFAX", "SHAILY", "SHAKTIPUMP", "SHARDACROP", "SHAREINDIA", "SFL", "SHILCTECH", "SHILPAMED", "RENUKA",
+    "SHREEJISPG", "SKIPPER", "SONATSOFTW", "SOUTHBANK", "SWSOLAR", "STAR", "STYLAMIND", "SUBROS", "SUDARSCHEM",
+    "SUDEEPPHRM", "SPARC", "SUNDRMFAST", "SUNFLAG", "SUNTECK", "SPLPETRO", "SUPRIYA", "SURYAROSNI", "SUVEN",
+    "TARC", "TTKPRESTIG", "TVSSCS", "TMB", "TANLA", "TEXRAIL", "THOMASCOOK", "THYROCARE", "TI",
+    "TIMETECHNO", "TIMEX", "TIPSMUSIC", "TRANSRAILL", "UJJIVANSFB", "UNIMECH", "VGUARD", "VMART", "VIPIND",
+    "V2RETAIL", "DBREALTY", "WABAG", "VAIBHAVGBL", "MANYAVAR", "VESUVIUS", "VIKRAMSOLR", "VIYASH", "VOLTAMP",
+    "WAAREERTL", "WAKEFIT", "WEWORK", "WEBELSOLAR", "WELENT", "WESTLIFE", "YATHARTH", "ZAGGLE",
+]
+
+
+def _nse_index(name: str, min_count: int) -> Optional[List[str]]:
+    """NSE ki index CSV se symbols; na mile ya kam mile to None."""
+    if requests is None:
+        return None
+    try:
+        resp = requests.get(INDEX_URL.format(name), headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+        resp.raise_for_status()
+        df = pd.read_csv(io.StringIO(resp.text))
+        df.columns = [str(c).strip().upper() for c in df.columns]
+        syms = df["SYMBOL"].dropna().astype(str).str.strip().str.upper().tolist()
+        if len(syms) >= min_count:
+            return syms
+        print(f"Index {name}: sirf {len(syms)} mile.")
+    except Exception as e:
+        print(f"Index {name} fetch fail ({e}).")
+    return None
+
+
 def get_universe() -> Tuple[List[str], List[str]]:
-    """Scanner ke stock: Nifty 500 (23 Dec 2026 se; pehle sirf F&O tha).
-    F&O ke 218 mein se 217 isi mein hain. UNIVERSE=fno se purana F&O."""
-    if os.environ.get("UNIVERSE", "").strip().lower() == "fno":
+    """Scanner ke stock: Nifty Total Market (1 Jan 2027 se). UNIVERSE=500 se
+    sirf Nifty 500, UNIVERSE=fno se purana F&O."""
+    mode = os.environ.get("UNIVERSE", "").strip().lower()
+    if mode == "fno":
         return get_fo_symbols()
-    nse, yfs = fix_symbols(scanner_symbol_universe(get_nifty500_symbols()))
-    print(f"Universe: Nifty 500 -- {len(nse)} stock")
+    if mode == "500":
+        nse, yfs = fix_symbols(scanner_symbol_universe(get_nifty500_symbols()))
+        print(f"Universe: Nifty 500 -- {len(nse)} stock")
+        return nse, yfs
+    syms = _nse_index("niftytotalmarket_list", 700)
+    if syms is None:
+        syms = list(NIFTY500_RAW) + list(TOTALMKT_EXTRA_RAW)
+        print("Total Market: built-in list.")
+    nse, yfs = fix_symbols(scanner_symbol_universe(syms))
+    print(f"Universe: Nifty Total Market -- {len(nse)} stock")
     return nse, yfs
+
+
+# App ke upar wale index chips ke liye: har stock kis index mein hai.
+# Bits: 1 Nifty 50, 2 Nifty 100, 4 Nifty 200, 8 Nifty 500, 16 F&O.
+# 0 = sirf Total Market (microcap).
+INDEX_BITS = (
+    ("nifty50list", 1, 45),
+    ("nifty100list", 2, 90),
+    ("nifty200list", 4, 180),
+    ("nifty500list", 8, 450),
+)
+
+
+def index_membership(universe: Sequence[str]) -> Optional[Dict[str, int]]:
+    """{sym: bits}. Koi index na mile to None -- feed purani map rakhegi."""
+    bits: Dict[str, int] = {s: 0 for s in universe}
+    for name, bit, min_count in INDEX_BITS:
+        syms = _nse_index(name, min_count)
+        if syms is None:
+            return None
+        for raw in syms:
+            s = SYMBOL_RENAMES.get(raw, raw)
+            if s in bits:
+                bits[s] |= bit
+    try:
+        fo_nse, _ = get_fo_symbols()
+        for s in fo_nse:
+            if s in bits:
+                bits[s] |= 16
+    except Exception as e:
+        print(f"F&O list fail ({e}); index map mein F&O nahi.")
+        return None
+    counts = {name: sum(1 for v in bits.values() if v & bit) for name, bit, _ in INDEX_BITS}
+    counts["fno"] = sum(1 for v in bits.values() if v & 16)
+    print(f"Index map: {counts} | kul {len(bits)}")
+    return bits
 
 
 def get_fo_symbols() -> Tuple[List[str], List[str]]:
@@ -3356,6 +3454,13 @@ def main() -> None:
                 except Exception as exc:
                     print(f"ICT: poora pass fail ({exc}); purani list rahegi.")
 
+            # App ke index chips (Nifty 50/100/200/500/F&O). Fail = purani map.
+            try:
+                ix = index_membership(syms_nse)
+            except Exception as exc:
+                print(f"Index map fail ({exc}); purani rahegi.")
+                ix = None
+
             write_feed(
                 outputs,
                 ALL_SCAN_ROWS,
@@ -3368,6 +3473,7 @@ def main() -> None:
                 live=live,
                 y12=y12,
                 ict=ict,
+                ix=ix,
             )
 
     print("\nDone.")

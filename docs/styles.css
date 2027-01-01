@@ -790,3 +790,7 @@ label.field input {
 /* Gem tab */
 .row.gem { align-items: flex-start; }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+
+/* Upar ki index patti (Sab / Nifty 50 / 200 / 500 / F&O) */
+.ixbar { padding-top: 10px; }
+.ixbar .chip b { font-weight: 600; opacity: .55; margin-left: 3px; font-variant-numeric: tabular-nums; }

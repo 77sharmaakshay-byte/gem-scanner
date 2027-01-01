@@ -30,6 +30,15 @@
   function hhmm(t, tf) { return V.candleTime(tf, t); }
 
   // Row ka ts ("2026-12-21T13:00") -- intraday par candle ka shuru ka waqt.
+  // Stock kis index mein hai (feed.ix bits: 1 N50, 2 N100, 4 N200, 8 N500, 16 F&O).
+  function ixLabel(st, sym) {
+    var map = st.rawFeed && st.rawFeed.ix;
+    if (!map || map[sym] == null) return 'Nifty Total Market';
+    var b = map[sym];
+    var name = b & 1 ? 'Nifty 50' : b & 2 ? 'Nifty 100' : b & 4 ? 'Nifty 200' : b & 8 ? 'Nifty 500' : 'Microcap';
+    return name + (b & 16 ? ' · F&O' : '');
+  }
+
   function tsText(u) {
     var s = String(u.ts || '');
     var d = s.slice(0, 10), t = s.slice(11, 16);
@@ -448,7 +457,7 @@
     var px = u ? u.close : (here[0] ? here[0].close : (rows[0] && rows[0].close));
 
     var html = '<div class="shead"><div><div class="sym">' + esc(sym) + '</div>' +
-      '<div class="ex">NSE · Nifty 500</div></div>' +
+      '<div class="ex">NSE · ' + esc(ixLabel(st, sym)) + '</div></div>' +
       '<div><div class="px num">' + num(px) + '</div>' +
       (u ? '<div class="pxs">' + esc(tf) + ' · ' + esc(tsText(u)) + '</div>' : '') +
       '</div></div>';

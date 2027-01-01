@@ -16,6 +16,7 @@
   var LS_UI = 'sba.ui';
   var LS_WT = 'sba.wt';
   var LS_SC = 'sba.sc';
+  var LS_IX = 'sba.ix';
 
   var st = {
     feed: null,
@@ -41,6 +42,8 @@
     // Gem tab: naye ya haal ke, kis taraf, kaun sa TF.
     gm: { tf: 'all', side: '*', when: 'new' },
     wt: { tf: '1W', sq: 'any', side: '*', yr: 'cur', m: 'w', cut: null, hi: 1 },
+    // Upar ki index patti: all / 50 / 200 / 500 / fno.
+    ix: 'all',
     runNote: '',
     loadError: ''
   };
@@ -134,7 +137,60 @@
     return { day: lv.day, at: String(lv.at || '').replace(/^0/, ''), seen: lv.seen || 0, map: map };
   }
 
-  function adopt(feed) {
+  // Index patti: feed.ix mein har stock ke bits -- 1 N50, 2 N100, 4 N200,
+  // 8 N500, 16 F&O, 0 = sirf Total Market.
+  var IX_BIT = { '50': 1, '200': 4, '500': 8, fno: 16 };
+  var IX_OPTS = [['all', 'Sab'], ['50', 'Nifty 50'], ['200', 'Nifty 200'], ['500', 'Nifty 500'], ['fno', 'F&O']];
+
+  function ixKeep(feed) {
+    var bit = IX_BIT[st.ix];
+    var map = feed && feed.ix;
+    if (!bit || !map || !Object.keys(map).length) return null;
+    var keep = {};
+    Object.keys(map).forEach(function (s) { if (map[s] & bit) keep[s] = true; });
+    return keep;
+  }
+
+  function cutBlock(block, keep, col) {
+    if (!block || !Array.isArray(block.rows)) return block;
+    var i = col == null ? (block.cols || []).indexOf('sym') : col;
+    if (i < 0) return block;
+    var out = {};
+    Object.keys(block).forEach(function (k) { out[k] = block[k]; });
+    out.rows = block.rows.filter(function (r) { return keep[r[i]]; });
+    return out;
+  }
+
+  // Poori feed se sirf chune index ke stock.
+  function ixView(feed) {
+    var keep = ixKeep(feed);
+    if (!keep) return feed;
+    var out = {};
+    Object.keys(feed).forEach(function (k) { out[k] = feed[k]; });
+    out.universe = cutBlock(feed.universe, keep);
+    out.alerts = cutBlock(feed.alerts, keep);
+    if (feed.live) out.live = cutBlock(feed.live, keep);
+    if (feed.ict) out.ict = cutBlock(feed.ict, keep);
+    if (feed.y12) out.y12 = cutBlock(feed.y12, keep, 0);
+    return out;
+  }
+
+  function ixBar() {
+    var map = st.rawFeed && st.rawFeed.ix;
+    if (!map || !Object.keys(map).length) return '';
+    var syms = Object.keys(map);
+    return '<div class="chips scroll ixbar" role="group" aria-label="Index">' +
+      IX_OPTS.map(function (o) {
+        var bit = IX_BIT[o[0]];
+        var n = bit ? syms.filter(function (s) { return map[s] & bit; }).length : syms.length;
+        return '<button class="chip" type="button" data-act="ix" data-v="' + o[0] + '" aria-pressed="' +
+          (st.ix === o[0] ? 'true' : 'false') + '">' + V.esc(o[1]) + ' <b>' + n + '</b></button>';
+      }).join('') + '</div>';
+  }
+
+  function adopt(rawFeed) {
+    st.rawFeed = rawFeed;
+    var feed = ixView(rawFeed);
     st.feed = feed;
     st.universe = toObjects(feed.universe);
     st.days = Array.isArray(feed.days) ? feed.days : [];
@@ -364,9 +420,18 @@
     else if (page === 'scan') html = V.scan(st);
     else if (page === 'ict') html = V.ict(st);
     else if (page === 'gem') html = V.gem(st);
-    else if (page === 'stock') html = V.stock(st, r.parts[1] || '', r.parts[2] || '');
+    else if (page === 'stock') {
+      // Stock ka panna index patti se nahi chhanta: chuna index kuch bhi ho,
+      // jo stock khola uska poora data dikhe.
+      var sym = r.parts[1] || '';
+      var hidden = st.ix !== 'all' && st.rawFeed && !st.universe.some(function (u) { return u.sym === sym; });
+      if (hidden) { var keepIx = st.ix; st.ix = 'all'; adopt(st.rawFeed); st.ix = keepIx; }
+      html = V.stock(st, sym, r.parts[2] || '');
+      if (hidden) adopt(st.rawFeed);
+    }
     else html = V.feed(st);
 
+    if (['stock', 'settings', 'filter'].indexOf(page) < 0) html = ixBar() + html;
     if (page === 'feed') html = Shell.hintHTML() + html;
 
     // Wahi screen dobara bani (feed refresh hui, slider badla) -- to scroll
@@ -496,6 +561,14 @@
       var bd = el.getAttribute('data-b');
       if (st.sc[bd]) { st.sc[bd].scale = val; st.sc[bd].top = null; }
       writeJSON(LS_SC, st.sc);
+      render();
+      return;
+    }
+    if (act === 'ix') {
+      if (!IX_BIT[val] && val !== 'all') return;
+      st.ix = val;
+      try { localStorage.setItem(LS_IX, val); } catch (e) { /* private mode */ }
+      if (st.rawFeed) adopt(st.rawFeed);
       render();
       return;
     }
@@ -663,6 +736,10 @@
 
   /* ---------------- boot ---------------- */
 
+  try {
+    var savedIx = localStorage.getItem(LS_IX);
+    if (savedIx && (IX_BIT[savedIx] || savedIx === 'all')) st.ix = savedIx;
+  } catch (e) { /* ignore */ }
   st.filter = readJSON(LS_FILTER, st.filter);
   if (!st.filter || typeof st.filter !== 'object') {
     st.filter = { setups: [], tfs: [], side: '', maxBars: 999 };

@@ -238,6 +238,7 @@ def write_feed(
     live: Optional[Dict[str, Any]] = None,
     y12: Optional[Dict[str, Any]] = None,
     ict: Optional[Dict[str, Any]] = None,
+    ix: Optional[Dict[str, int]] = None,
 ) -> Optional[str]:
     """Feed likho aur path return karo (ya None agar fail ho)."""
     scanned_sets = {
@@ -269,6 +270,7 @@ def write_feed(
         "live": live,
         "y12": y12,
         "ict": ict,
+        "ix": ix,
         "alerts": fresh_alerts,
         "refreshed_alerts": refreshed_alerts,
         "universe": [_universe_row(row) for row in universe_rows],
@@ -350,6 +352,9 @@ def apply_patch(patch: Dict[str, Any]) -> Optional[str]:
         "y12": (old.get("y12") or {}) if y12 is None else y12,
         # ICT ke daily setup (ict_setups.py). None = is run ne nahi banaya.
         "ict": (old.get("ict") or {}) if ict is None else ict,
+        # Har stock kis index mein: bits 1 N50, 2 N100, 4 N200, 8 N500,
+        # 16 F&O; 0 = sirf Total Market. None = is run ne nahi banaya.
+        "ix": (old.get("ix") or {}) if patch.get("ix") is None else patch["ix"],
         "alerts": {"cols": ALERT_COLS, "rows": alerts},
         "universe": {"cols": UNIVERSE_COLS, "rows": universe},
     }
