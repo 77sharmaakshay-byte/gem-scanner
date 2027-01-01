@@ -2710,10 +2710,12 @@ def _y12_entry(yr: pd.DataFrame, c: int, tf: str = "12M") -> Optional[List[Any]]
     atr = calc_true_range(src).rolling(PRICE_BB_LENGTH, min_periods=PRICE_BB_LENGTH).mean()
     width = (up - lo) / basis.replace(0, np.nan) * 100
     kc = (up - lo) / (4 * atr).replace(0, np.nan)
-    if c < PRICE_BB_LENGTH or np.isnan(up.iloc[c]) or np.isnan(up.iloc[c - 1]):
+    if c < 1 or np.isnan(up.iloc[c]):
         return None
-    above = lambda i: hac.iloc[i] > up.iloc[i]
-    below = lambda i: hac.iloc[i] < lo.iloc[i]
+    # Pehli BB wali candle (pichhli ki BB data kam hone se nahi bani): pichhli
+    # ko andar maan lo -- BEL 2021 (Yahoo data 2002 se) TradingView par yahi hai.
+    above = lambda i: not np.isnan(up.iloc[i]) and hac.iloc[i] > up.iloc[i]
+    below = lambda i: not np.isnan(lo.iloc[i]) and hac.iloc[i] < lo.iloc[i]
     if above(c) and not above(c - 1):
         side = 1
     elif below(c) and not below(c - 1):
@@ -2751,6 +2753,27 @@ def _y12_entry(yr: pd.DataFrame, c: int, tf: str = "12M") -> Optional[List[Any]]
 
 
 LAST_Y6: Optional[Dict[str, Any]] = None
+BAD_TICK_X = 2.0   # wick body/padosi close se itne guna door = Yahoo ka galat tick
+
+
+def clean_bad_ticks(df: pd.DataFrame) -> pd.DataFrame:
+    """Yahoo ke purane monthly data mein galat tick: BEL July 2005 ka High 250.97
+    jab bhaav 7-8 tha (84 stocks mein, zyaadatar 2005-07). Saal ki HA close mein
+    ye BB ko bigaad deta tha (BEL 2021 upper 61.98, TradingView 53.99). Aisa
+    wick candle ki body aur aas-paas ke close tak kaat do."""
+    if df.empty:
+        return df
+    df = df.copy()
+    pc, nc = df["Close"].shift(1), df["Close"].shift(-1)
+    top = pd.concat([df["Open"], df["Close"], pc, nc], axis=1).max(axis=1)
+    bot = pd.concat([df["Open"], df["Close"], pc, nc], axis=1).min(axis=1)
+    body_hi = df[["Open", "Close"]].max(axis=1)
+    body_lo = df[["Open", "Close"]].min(axis=1)
+    hi_bad = df["High"] > top * BAD_TICK_X
+    lo_bad = df["Low"] < bot / BAD_TICK_X
+    df.loc[hi_bad, "High"] = body_hi[hi_bad]
+    df.loc[lo_bad, "Low"] = body_lo[lo_bad]
+    return df
 
 
 def _month_candles(df: pd.DataFrame, n: int) -> pd.DataFrame:
@@ -2804,7 +2827,7 @@ def scan_yearly(syms_nse: List[str], syms_yf: List[str]) -> Optional[Dict[str, A
                     df = data[yf_sym]
                 else:
                     df = data
-                df = df.dropna(subset=["Close"])
+                df = clean_bad_ticks(df.dropna(subset=["Close"]))
                 try:
                     h6 = _month_candles(df, 6)
                     if len(h6) >= Y12_MIN_YEARS:
