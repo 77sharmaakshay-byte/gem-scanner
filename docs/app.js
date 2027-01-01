@@ -816,8 +816,9 @@
   if (savedWt && typeof savedWt === 'object') {
     if (['1W', '1D', '6M', '12M'].indexOf(savedWt.tf) >= 0) st.wt.tf = savedWt.tf;
     if (['cur', 'prev'].indexOf(savedWt.yr) >= 0) st.wt.yr = savedWt.yr;
-    if (['w', 'k'].indexOf(savedWt.m) >= 0) st.wt.m = savedWt.m;
-    if (typeof savedWt.cut === 'number') st.wt.cut = savedWt.cut;
+    // 'k' (BB ÷ Keltner) v47 mein hata; uski purani cut value Price par galat baithti.
+    if (['w', 'r'].indexOf(savedWt.m) >= 0) st.wt.m = savedWt.m;
+    if (typeof savedWt.cut === 'number' && savedWt.m !== 'k') st.wt.cut = savedWt.cut;
     if (savedWt.hi === 0 || savedWt.hi === 1) st.wt.hi = savedWt.hi;
     if (savedWt.v === 2 && (savedWt.aq === 0 || savedWt.aq === 1)) st.wt.aq = savedWt.aq;
     if (['any', 'price', 'rsi', 'both'].indexOf(savedWt.sq) >= 0) st.wt.sq = savedWt.sq;

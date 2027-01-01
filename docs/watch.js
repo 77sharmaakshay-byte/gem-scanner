@@ -135,8 +135,8 @@
   //   s 1 pehli baar upper ke upar, 2 lower ke neeche, 3 upper ke 3% andar
   //   wmin BB chaudai % (isi + pichhle 3 saal ka sabse kam), kmin BB/Keltner
   var M12 = [
-    { id: 'w', name: 'BB chaudai %', idx: 7, fmt: function (v) { return Math.round(v) + '%'; } },
-    { id: 'k', name: 'BB ÷ Keltner', idx: 8, fmt: function (v) { return v.toFixed(2) + 'x'; } }
+    { id: 'w', name: 'Price BB squeeze', idx: 7, fmt: function (v) { return Math.round(v) + '%'; } },
+    { id: 'r', name: 'RSI BB squeeze', idx: 11, fmt: function (v) { return v.toFixed(1); } }
   ];
 
   // 12M aur 6M ek hi dhaanche par: st.y12 (saal) ya st.y6 (Jan-Jun / Jul-Dec).
@@ -162,10 +162,10 @@
 
   function y12Range(pool, m) {
     var vals = pool.map(function (x) { return x.e[m.idx]; }).filter(function (v) { return v != null; });
-    if (!vals.length) return { lo: 0, hi: 1 };
+    var step = m.id === 'w' ? 1 : 0.1;
+    if (!vals.length) return { lo: 0, hi: 1, step: step };
     var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-    var step = m.id === 'w' ? 1 : 0.01;
-    return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step: step };
+    return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step: step, has: true };
   }
 
   function y12Pick(st) {
@@ -179,7 +179,7 @@
     pool.forEach(function (x) {
       if (!sqOkY(x)) return;
       // Asli squeeze: purani feed (e[10] nahi) par shart nahi lagti.
-      if (w.aq && x.e.length > 10 && !x.e[10]) return;
+      if (m.id === 'w' && w.aq && x.e.length > 10 && !x.e[10]) return;
       var s = x.e[1];
       if (s === 3) { if (w.side !== 'dn') near.push(x); return; }
       if (w.side === 'up' && s !== 1) return;
@@ -195,7 +195,8 @@
     var e = x.e, up = e[1] !== 2;
     var meta = 'HA close ' + num(e[2]) + (e[1] === 2 ? ' < lower BB ' : (e[1] === 3 ? ' · upper BB ' : ' > upper BB ')) + num(e[3]) +
       (CUR.six ? ' · pichhli candle ' : ' · pichhla saal ') + num(e[4]) + ' / ' + num(e[5]);
-    var sq = 'chaudai ' + M12[0].fmt(e[7]) + ' · BB÷KC ' + M12[1].fmt(e[8]);
+    var sq = 'Price BB chaudai ' + M12[0].fmt(e[7]) + ' · ' + (e[11] == null ? 'RSI BB: data kam'
+      : 'RSI BB chaudai ' + M12[1].fmt(e[11]) + (e[12] === 1 ? ' · RSI upper BB ke upar' : e[12] === 2 ? ' · RSI lower BB ke neeche' : ''));
     var sub, cls;
     if (kind === 'near') {
       sub = 'upper BB se ' + num((1 - e[2] / e[3]) * 100, 2) + '% neeche · ' + (CUR.six ? 'candle band hone' : '31 Dec') + ' tak paar kare to breakout';
@@ -222,7 +223,9 @@
   function y12Lists(st, r) {
     var html = '<div class="label">PEHLI BAAR BAND KE BAHAR CLOSE · ' + r.fresh.length + ' STOCK</div>' +
       '<div class="group" id="wt-fresh">' + (r.fresh.length ? r.fresh.map(function (x) { return y12Row(x, r.m, 'fresh'); }).join('')
-        : '<p class="empty">' + (st.wt.aq ? 'Asli squeeze ke baad koi nahi. Itni badi candle par asli squeeze bahut kam hota hai -- "Sab" chuno to saare dikhenge.'
+        : '<p class="empty">' + (r.m.id === 'r' && !r.rg.has ? 'RSI BB squeeze ke liye ~32 candle ka data chahiye (RSI 12 + BB 20). ' +
+            (CUR.six ? 'Is candle par kisi stock ka itna data nahi.' : 'Saal ki candle par NSE data 1996 se hai, yaani ~31 candle -- isliye 12M par RSI BB kisi stock ka nahi banta (TradingView par bhi nahi dikhega).')
+          : st.wt.aq && r.m.id === 'w' ? 'Asli squeeze ke baad koi nahi. Itni badi candle par asli squeeze bahut kam hota hai -- "Sab" chuno to saare dikhenge.'
           : 'Is squeeze par koi nahi. Slider daayein khisakao.') + '</p>') + '</div>';
     if (r.cut5.length) {
       html += '<div class="label">' + (CUR.six ? 'PICHHLI CANDLE' : 'PICHHLE SAAL') + ' KE HIGH WALI SHART SE HATE · ' + r.cut5.length + '</div>' +
@@ -252,19 +255,21 @@
         seg('wt-yr', [{ id: 'cur', name: y + ' · 31 Dec ko band' }, { id: 'prev', name: (y - 1) + ' · band ho chuki' }], w.yr) + '</div>';
     }
     html += '<div class="panel">' + V.stepHead(3, 'SQUEEZE KITNA TIGHT', r.m.name) +
-      '<div class="chips inpanel">' +
+      seg('wt-m', M12.map(function (x) { return { id: x.id, name: x.name }; }), r.m.id) +
+      (r.m.id === 'w' ? '<div class="chips" style="margin-top:8px">' +
         '<button class="chip act" type="button" data-act="wt-aq" data-v="1" aria-pressed="' + (w.aq === 1) + '">Sirf asli squeeze</button>' +
         '<button class="chip" type="button" data-act="wt-aq" data-v="0" aria-pressed="' + (w.aq === 0) + '">Sab (sirf slider)</button>' +
-      '</div>' +
-      seg('wt-m', M12.map(function (x) { return { id: x.id, name: x.name }; }), r.m.id) +
+      '</div>' : '') +
       '<div class="panel-head" style="margin-top:12px"><label class="k" for="wt-range">ISSE KAM HO</label>' +
         '<span class="v num" id="wt-val">≤ ' + esc(r.m.fmt(r.cut)) + '</span></div>' +
       '<input id="wt-range" type="range" data-act="wt-range" min="' + r.rg.lo + '" max="' + r.rg.hi + '"' +
         ' step="' + r.rg.step + '" value="' + r.cut + '">' +
       '<div class="ends"><span>bayein · sirf sabse tight</span><span>daayein · squeeze ki shart nahi</span></div>' +
-      '<p class="wt-note">Chaudai = upper aur lower BB ka antar, beech wali line ka %. Isi saal ya pichhle 3 saal mein ' +
-        'sabse kam wali li gayi. "Asli squeeze" = chaudai ' + B.cap + '% se kam aur apne haal ke sabse patle ke paas -- ' +
-        'itni badi candle par BB ÷ Keltner bharosemand nahi (BHEL 12M 2026 mein ~210% chaudi band bhi 1 se kam aati thi).</p>' +
+      '<p class="wt-note">' + (r.m.id === 'w'
+        ? 'Price BB chaudai = upper aur lower BB ka antar, beech wali line ka %. Is candle ya pichhli 3 mein sabse kam wali li gayi. ' +
+          '"Asli squeeze" = chaudai ' + B.cap + '% se kam aur apne haal ke sabse patle ke paas.'
+        : 'RSI BB chaudai = RSI(12) par lagi BB(20) ka upper minus lower, RSI point mein. Is candle ya pichhli 3 mein sabse kam wali li gayi. ' +
+          'Slider bayein = RSI band sabse simti hui.') + '</p>' +
     '</div>';
     html += '<div class="panel">' + V.stepHead(4, 'TARAF AUR HIGH', '') +
       '<div class="chips">' +

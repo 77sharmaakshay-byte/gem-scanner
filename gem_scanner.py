@@ -2697,7 +2697,10 @@ def _y12_entry(yr: pd.DataFrame, c: int, tf: str = "12M") -> Optional[List[Any]]
       wmin  BB ki chaudai % (upper-lower / beech), isi aur pichhle 3 saal ka
             sabse kam -- app ka squeeze slider isi par chalta hai
       kmin  wahi BB / Keltner(2 ATR) anupaat, 1 se kam = scanner wala squeeze
-      lvl   HA high (sell mein HA low)"""
+      lvl   HA high (sell mein HA low)
+      rw    RSI(12) ki BB(20) ki chaudai (RSI point), isi aur pichhle 3 candle
+            ka sabse kam; None agar itna data nahi (~32 candle chahiye)
+      rs    RSI apni BB ke: 1 upper ke upar, 2 lower ke neeche, 0 andar"""
     ha = calc_heikin_ashi(yr)
     hac = ha["HA_Close"]
     # Chart Heikin Ashi par hai, to band bhi HA close par (INDICATOR_SOURCE_HA).
@@ -2735,8 +2738,16 @@ def _y12_entry(yr: pd.DataFrame, c: int, tf: str = "12M") -> Optional[List[Any]]
     sq = int(bool(big_tf_squeeze(width, tf).iloc[w0:c + 1].any()))
     # 12M: saal (2026); 6M: candle ka shuru mahina YYYYMM (202607).
     label = int(yr.index[c].year) if tf == "12M" else int(yr.index[c].strftime("%Y%m"))
+    # RSI squeeze: baaki TF jaisa hi -- RSI(12) par BB(20), HA close se.
+    rsi = calc_rsi(close, RSI_LENGTH)
+    _rb, r_up, r_lo = calc_bb(rsi, RSI_BB_LENGTH, RSI_BB_MULT)
+    rw = r2((r_up - r_lo).iloc[w0:c + 1].min())
+    if rw is None or np.isnan(r_up.iloc[c]):
+        rs = None
+    else:
+        rs = 1 if rsi.iloc[c] > r_up.iloc[c] else 2 if rsi.iloc[c] < r_lo.iloc[c] else 0
     return [label, side, r2(hac.iloc[c]), r2(band), r2(hac.iloc[c - 1]), r2(pband),
-            clr, r2(wmin), r2(kmin), r2(lvl), sq]
+            clr, r2(wmin), r2(kmin), r2(lvl), sq, rw, rs]
 
 
 LAST_Y6: Optional[Dict[str, Any]] = None
